@@ -4,7 +4,7 @@ import { selector, type Element } from '../dom/index.ts'
 export type Props = Record<string, string>
 const maxRules = 8192
 type Rule = { order: number; matches: (node: Element) => boolean; priority: number; values: Props; queries: string[] }
-const inherited = ['font-size', 'font-weight', 'color', 'line-height', 'letter-spacing', 'text-align', 'white-space', 'visibility', 'pointer-events', 'fill']
+const inherited = ['font-family', 'font-size', 'font-weight', 'color', 'line-height', 'letter-spacing', 'text-align', 'white-space', 'visibility', 'pointer-events', 'fill']
 
 // Spaces inside a function such as clamp(16px, 2vw, 32px) do not separate shorthand values.
 export function words(value: string) {
@@ -108,7 +108,7 @@ function resolve(raw: string, props: Props, width: number, height: number, em: n
   return value
 }
 
-export function styleSheet(sources: string[], defaults = '') {
+export function styleSheet(sources: string[], defaults = '', onFont?: (nodes: ChildNode[], index: number) => void) {
   const rules = new Map<string, Rule[]>()
   let order = 0
   const inline = new Map<string, [Props, Props]>()
@@ -137,7 +137,13 @@ export function styleSheet(sources: string[], defaults = '') {
     }
   }
   addRules(parse(defaults), -1_000_000)
-  for (const source of sources) addRules(parse(source), 0)
+  sources.forEach((source, index) => {
+    const nodes = parse(source)
+    if (onFont) for (const node of nodes) {
+      if (node.type === 'atrule' && node.name === 'font-face' && node.nodes) onFont(node.nodes, index)
+    }
+    addRules(nodes, 0)
+  })
 
   function matchRules(node: Element) {
     const keys = new Set(['*', node.tag])

@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import { imageSize } from 'image-size'
 import { userAgents } from './identity.ts'
 import { redirectURL, webURL } from './url.ts'
@@ -5,6 +6,27 @@ import type { LoadDocument } from './index.ts'
 
 function request(userAgent: string, url: URL, signal: AbortSignal, accept: string, redirect: 'manual' | 'error' = 'error') {
   return fetch(url, { signal, redirect, headers: { Accept: accept, 'User-Agent': userAgent } })
+}
+
+// Passive CDN resources require anonymous HTTPS and explicit CORS permission.
+// Never send a page's credentials, follow redirects or use this path for scripts.
+function publicAsset(url: URL, base: URL) {
+  const host = url.hostname.replace(/\.$/, '')
+  return base.protocol === 'https:' && url.protocol === 'https:' && !url.port &&
+    host.includes('.') && !isIP(host) && !host.includes(':') &&
+    !/\.(localhost|local|internal|lan|home|invalid|test|onion|arpa)$/.test(host)
+}
+
+async function resource(url: URL, base: URL, agent: string, signal: AbortSignal, accept: string) {
+  if (url.origin === base.origin) return request(agent, url, signal, accept)
+  if (!publicAsset(url, base)) return
+  const response = await fetch(url, {
+    signal, redirect: 'error', credentials: 'omit',
+    headers: { Accept: accept, 'User-Agent': agent, Origin: base.origin },
+  })
+  const allow = response.headers.get('access-control-allow-origin')
+  if (allow === '*' || allow === base.origin) return response
+  await response.body?.cancel()
 }
 
 // Bound decompressed bytes even when the server omits Content-Length.
@@ -96,15 +118,40 @@ export const loadDocument: LoadDocument = async (address, cancel, mode = 'deskto
   const html = new TextDecoder(charset ?? 'utf-8').decode(data)
   const resources = new Map<string, Promise<string>>()
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(9000)])
+  const remaining = { image: 4, font: 3 }
+  async function artwork(src: string, kind: 'image' | 'font') {
+    try {
+      const target = webURL(src, url.href)
+      if (target.origin === url.origin ? kind === 'image' : !publicAsset(target, url)) return
+      if (remaining[kind] <= 0) return
+      remaining[kind]--
+      const accept = kind === 'font' ? 'font/woff2' : 'image/png,image/webp,image/jpeg'
+      const response = await resource(target, url, userAgent, deadline, accept)
+      if (!response) return
+      const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
+      if (!response.ok || !type || !(kind === 'font'
+        ? ['font/woff2', 'application/font-woff2', 'application/octet-stream'].includes(type)
+        : ['image/png', 'image/jpeg', 'image/webp'].includes(type))) {
+        await response.body?.cancel()
+        return
+      }
+      if (kind === 'image') return picture(await read(response, 1024 * 1024), type)
+      const font = await read(response, 256 * 1024)
+      if (font.length < 48 || font.toString('ascii', 0, 4) !== 'wOF2' || font.readUInt32BE(8) !== font.length ||
+        font.readUInt32BE(16) > 1024 * 1024 || font.readUInt16BE(12) > 128) return
+      return font
+    } catch { return }
+  }
   async function text(src: string, kind: 'style' | 'script' | 'opensearch') {
     let target: URL
     try { target = webURL(src, url.href) } catch { return '' }
-    if (target.origin !== url.origin) return ''
+    if (target.origin !== url.origin && (kind !== 'style' || !publicAsset(target, url))) return ''
     const key = kind + ' ' + target.href
     const pending = resources.get(key)
     if (pending) return pending
     if (resources.size >= 12) return ''
-    const loading = request(userAgent, target, deadline, kind === 'style' ? 'text/css,*/*;q=0.1' : '*/*').then(async response => {
+    const loading = resource(target, url, userAgent, deadline, kind === 'style' ? 'text/css,*/*;q=0.1' : '*/*').then(async response => {
+      if (!response) return ''
       const type = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
       const supported = kind === 'style' ? type === 'text/css'
         : kind === 'opensearch' ? ['application/opensearchdescription+xml', 'application/xml', 'text/xml'].includes(type)
@@ -119,7 +166,7 @@ export const loadDocument: LoadDocument = async (address, cancel, mode = 'deskto
     return loading
   }
   return {
-    html, address: url.href, userAgent, signal, text,
+    html, address: url.href, userAgent, signal, text, artwork,
     pictures: (sources: string[]) => loadPictures(sources, url, signal, userAgent),
   }
 }

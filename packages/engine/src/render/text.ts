@@ -18,8 +18,8 @@ function chooseFamily() {
 
 const family = chooseFamily()
 
-export function font(size: number, weight: string = '400') {
-  return weight + ' ' + size + 'px ' + family
+export function font(size: number, weight: string = '400', alias?: string) {
+  return weight + ' ' + size + 'px ' + (alias ? '"' + alias + '", ' : '') + family
 }
 
 const probe = createCanvas(1, 1).getContext('2d')

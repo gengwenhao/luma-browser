@@ -13,5 +13,6 @@ export interface NetworkDocument {
   readonly userAgent: string
   readonly signal: AbortSignal
   text(src: string, kind: 'style' | 'script' | 'opensearch'): Promise<string>
+  artwork?(src: string, kind: 'image' | 'font'): Promise<Buffer | undefined>
   pictures(sources: string[]): Promise<ReadonlyMap<string, Buffer>>
 }

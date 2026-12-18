@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { test } from 'node:test'
+import { createEngine, defaultModules, openPage, openURL, rasterize } from '@luma/engine'
+
+const require = createRequire(import.meta.resolve('@luma/engine'))
+const face = readFileSync(require.resolve('@fontsource-variable/noto-sans-sc/files/noto-sans-sc-latin-wght-normal.woff2'))
+const { GlobalFonts } = require('@napi-rs/canvas')
+
+test('anonymous CDN assets honor CORS, stylesheet bases, visibility and page-local font lifetimes', async t => {
+  const source = await openPage('<div style="height:40px;background:#cc3333"></div>', 120)
+  const png = rasterize(source.frame, 120).toBuffer('image/png')
+  source.close()
+  const seen: string[] = []
+  const origin = 'https://site.example.com'
+  const cdn = 'https://cdn.example.com'
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.origin === origin) {
+      return new Response(`<link rel="stylesheet" href="${cdn}/assets/site.css">
+        <script src="${cdn}/blocked.js"></script>
+        <div style="display:none"><img src="${cdn}/hidden"></div>
+        <div><img id="brand" src="${cdn}/brand"><i>Icon</i></div>
+        <img id="denied" src="${cdn}/denied"><img src="https://127.0.0.1/icon">`, {
+        headers: { 'Content-Type': 'text/html' },
+      })
+    }
+    assert.equal(init.credentials, 'omit')
+    assert.equal(new Headers(init.headers).get('origin'), origin)
+    assert.equal(init.redirect, 'error')
+    seen.push(url.href)
+    if (url.pathname === '/assets/site.css') {
+      return new Response(`@font-face { font-family: Icons; src: url("./icons.woff2") format("woff2") }
+        i { font-family: Icons } img { height: 16px; width: unset }`, {
+        headers: { 'Content-Type': 'text/css', 'Access-Control-Allow-Origin': '*' },
+      })
+    }
+    if (url.pathname === '/assets/icons.woff2') return new Response(face, {
+      headers: { 'Content-Type': 'font/woff2', 'Access-Control-Allow-Origin': origin },
+    })
+    return new Response(png, {
+      headers: { 'Content-Type': 'image/png', 'Access-Control-Allow-Origin': url.pathname === '/brand' ? '*' : 'null' },
+    })
+  })
+  const page = await openURL(origin, 600, 480, new AbortController().signal)
+  t.after(page.close)
+  assert.deepEqual(seen.sort(), ['/assets/icons.woff2', '/assets/site.css', '/brand', '/denied'].map(path => cdn + path))
+  const brand = page.frame.boxes.find(box => box.node.attrs.id === 'brand')!
+  const icon = page.frame.drawings.find(item => 'text' in item && item.text === 'Icon')
+  assert.ok(brand.image && icon && 'font' in icon)
+  assert.equal(brand.width, 48)
+  assert.equal(brand.height, 16)
+  assert.equal(brand.y + brand.height / 2, icon.y)
+  assert.equal(page.frame.boxes.find(box => box.node.attrs.id === 'denied')?.image, undefined)
+  const alias = /"(LumaWeb\d+)"/.exec(icon.font)?.[1]
+  assert.ok(alias && GlobalFonts.has(alias))
+  page.close()
+  assert.equal(GlobalFonts.has(alias), false)
+})
+
+test('external active content, private hosts and invalid font data are not usable assets', async t => {
+  const seen: string[] = []
+  const base = 'https://site.example.com/'
+  const other = 'https://cdn.example.com'
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    if (url.href === base) return new Response('<p>OK</p>', { headers: { 'Content-Type': 'text/html' } })
+    seen.push(url.href)
+    return new Response('not a font', { headers: { 'Content-Type': 'font/woff2', 'Access-Control-Allow-Origin': '*' } })
+  })
+  const loader = await defaultModules.loadDocument(base, new AbortController().signal)
+  assert.equal(await loader.text(other + '/file', 'script'), '')
+  assert.equal(await loader.text(other + '/file', 'opensearch'), '')
+  for (const host of ['http://cdn.example.com', 'https://192.168.1.1', 'https://[::1]', 'https://host.local', 'https://localhost', other + ':8443']) {
+    assert.equal(await loader.artwork!(host + '/a', 'image'), undefined)
+  }
+  for (let i = 0; i < 5; i++) assert.equal(await loader.artwork!(other + '/' + i, 'font'), undefined)
+  assert.deepEqual(seen, [other + '/0', other + '/1', other + '/2'])
+})
+
+test('a cancelled page disposes resources allocated during renderer initialization exactly once', async () => {
+  const controller = new AbortController()
+  let disposed = 0
+  const engine = createEngine({
+    async loadDocument(address, signal) {
+      return { address, html: '<p>Text</p>', signal, userAgent: 'Test', text: async () => '', pictures: async () => new Map() }
+    },
+    async createRenderer() {
+      controller.abort()
+      return Object.assign(() => { throw Error('unexpected render') }, { dispose() { disposed++ } })
+    },
+  })
+  await assert.rejects(engine.openURL('https://site.example.com/', 700, 480, controller.signal), { name: 'AbortError' })
+  assert.equal(disposed, 1)
+})
+
+test('a background position without a color does not paint over earlier content', async t => {
+  const page = await openPage(`<div style="background:#336699;height:60px"></div>
+    <div style="position:absolute;inset:0;background:0 0"></div>`, 120, { height: 60 })
+  t.after(page.close)
+  const ctx = rasterize(page.frame, 120).getContext('2d')
+  assert.deepEqual([...ctx.getImageData(10, 10, 1, 1).data], [51, 102, 153, 255])
+})

@@ -10,13 +10,15 @@ export const createPage: CreatePage = async (services, html, width, options) => 
   let height = options.height ?? 0
   loader?.signal.throwIfAborted()
   const doc = services.createDocument(html)
-  const [pictures, search] = await Promise.all([
+  const [{ pictures, styleBases }, search] = await Promise.all([
     collectResources(doc, loader),
     loader && discoverSearch(doc, loader, services.createDocument),
   ])
   loader?.signal.throwIfAborted()
-  const render = await services.createRenderer(doc, pictures ?? images, !!loader)
-  loader?.signal.throwIfAborted()
+  const artwork = loader?.artwork ? {
+    width, height, address: loader.address, styleBases, load: loader.artwork.bind(loader),
+  } : undefined
+  const render = await services.createRenderer(doc, pictures ?? images, !!loader, artwork)
   const errors: string[] = []
   const timers = new Map<number, ReturnType<typeof setTimeout>>()
   let frame: Frame
@@ -111,7 +113,7 @@ export const createPage: CreatePage = async (services, html, width, options) => 
     closed = true
     for (const timer of timers.values()) clearTimeout(timer)
     timers.clear()
-    runtime?.dispose()
+    try { runtime?.dispose() } finally { render.dispose?.() }
   }
 
   const page: Page = {
@@ -164,6 +166,7 @@ export const createPage: CreatePage = async (services, html, width, options) => 
   }
 
   try {
+    loader?.signal.throwIfAborted()
     if (doc.scripts.length) {
       runtime = await services.createRuntime(doc, host)
       loader?.signal.throwIfAborted()

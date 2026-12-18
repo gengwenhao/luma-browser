@@ -37,6 +37,7 @@ function imageSize(props: StylePropertyValues, node: Element, image?: Image) {
       }
     }
     props.aspectRatio ??= width / height
+    if (typeof props.height === 'number') props.width ??= props.height * props.aspectRatio
   }
   if (width && width > 0 && width <= 16384 && props.width == null) props.width = width
   if (!props.aspectRatio && height && height > 0 && height <= 16384) props.height ??= height
@@ -185,7 +186,7 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
         shadow: css['box-shadow'], fill: css.fill, inert: css['pointer-events'] === 'none',
         field: node.tag === 'textarea' || control(node) === 'text' || node.tag === 'input' && node.attrs.type === 'password',
         fieldStyle: node.tag === 'textarea' ? typography(css) : undefined,
-        background: !background || /^(?:none|transparent|url\(|radial-gradient\()/.test(background)
+        background: !background || /^(?:none|transparent|0\s+0$|url\(|radial-gradient\()/.test(background)
           ? undefined : background,
         borders: sides.map(side => border(css, side)),
       }

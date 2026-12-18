@@ -12,7 +12,7 @@ export {
 export type { CreatePage, Navigation, Page, PageOptions, PageServices } from './page/index.ts'
 export {
   contains, drawTextField, font, paint, rasterize,
-  type Box, type CreateRenderer, type Drawing, type Frame, type ImageFiles, type Rect, type Renderer, type Selection,
+  type Artwork, type Box, type CreateRenderer, type Drawing, type Frame, type ImageFiles, type Rect, type Renderer, type Selection,
 } from './render/index.ts'
 export type { CreateRuntime, RuntimeHost, ScriptRuntime } from './runtime/index.ts'
 

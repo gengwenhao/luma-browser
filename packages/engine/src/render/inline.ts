@@ -11,7 +11,7 @@ export function typography(style: Props) {
     : px(style['line-height'], Math.ceil(size * 1.5), size))
   const weight = /^(?:[1-9]\d{0,2}|1000|bold|normal)$/.test(style['font-weight'] ?? '') ? style['font-weight'] : '400'
   return {
-    font: font(size, weight), height, spacing: px(style['letter-spacing']) + 'px',
+    font: font(size, weight, style.fontAlias), height, spacing: px(style['letter-spacing']) + 'px',
     color: style.color ?? '#202b31',
   }
 }

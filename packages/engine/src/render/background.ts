@@ -38,6 +38,8 @@ function gradient(ctx: SKRSContext2D, source: string, x: number, y: number, w: n
 // Draw the last layer first. A padding-box layer leaves a transparent border open to the layer below.
 export function fillBackground(ctx: SKRSContext2D, box: Box, background: string) {
   if (!background.includes('linear-gradient(')) {
+    // Canvas keeps the previous paint when assigned a non-color shorthand such as 0 0.
+    ctx.fillStyle = 'transparent'
     ctx.fillStyle = background
     ctx.fill()
     return

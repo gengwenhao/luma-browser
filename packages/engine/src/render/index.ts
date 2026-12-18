@@ -6,13 +6,24 @@ export { drawTextField, paint, rasterize, type Selection } from './skia.ts'
 export { font } from './text.ts'
 
 export type ImageFiles = ReadonlyMap<string, Buffer>
-export type Renderer = (width: number, height: number) => Frame
+export type Renderer = {
+  (width: number, height: number): Frame
+  dispose?(): void
+}
+export interface Artwork {
+  width: number
+  height: number
+  address: string
+  styleBases: string[]
+  load(src: string, kind: 'image' | 'font'): Promise<Buffer | undefined>
+}
 export type CreateRenderer = (
   doc: Pick<PageDocument, 'body' | 'styles' | 'revision'>, images: ImageFiles, reading: boolean,
+  artwork?: Artwork,
 ) => Promise<Renderer>
 
 // Only the default renderer needs the Taffy WASM module.
-export const createRenderer: CreateRenderer = async (doc, images, reading) => {
+export const createRenderer: CreateRenderer = async (doc, images, reading, artwork) => {
   const { createTaffyRenderer } = await import('./renderer.ts')
-  return createTaffyRenderer(doc, images, reading)
+  return createTaffyRenderer(doc, images, reading, artwork)
 }

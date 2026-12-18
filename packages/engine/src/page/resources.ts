@@ -5,15 +5,20 @@ import type { NetworkDocument } from '../network/index.ts'
 export async function collectResources(doc: PageDocument, loader?: NetworkDocument) {
   const images = new Set<string>()
   const styles: Promise<string>[] = []
+  const bases: string[] = []
   const scripts: Promise<string>[] = []
   const deferred: Promise<string>[] = []
   for (const node of doc.elements()) {
     const { tag, attrs } = node
     if (tag === 'img' && attrs.src) images.add(attrs.src)
     if (tag === 'video' && attrs.poster) images.add(attrs.poster)
-    if (tag === 'style') styles.push(Promise.resolve(textOf(node)))
+    if (tag === 'style') {
+      bases.push(loader?.address ?? '')
+      styles.push(Promise.resolve(textOf(node)))
+    }
     if (tag === 'link' && attrs.href && loader && !('disabled' in attrs) &&
         attrs.rel?.toLowerCase().split(/\s+/).includes('stylesheet') && attrs.media !== 'print') {
+      bases.push(attrs.href)
       styles.push(loader.text(attrs.href, 'style'))
     }
     if (tag !== 'script' || !['', 'text/javascript', 'application/javascript'].includes(
@@ -31,5 +36,5 @@ export async function collectResources(doc: PageDocument, loader?: NetworkDocume
   doc.styles.push(...css.filter(Boolean))
   doc.scripts.push(...js.filter(Boolean))
   loader?.signal.throwIfAborted()
-  return pictures
+  return { pictures, styleBases: bases.filter((_, i) => css[i]) }
 }

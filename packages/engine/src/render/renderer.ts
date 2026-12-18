@@ -1,5 +1,6 @@
 import { loadImage, type Image } from '@napi-rs/canvas'
 import type { CreateRenderer, ImageFiles } from './index.ts'
+import { pageArtwork } from './artwork.ts'
 import { layout } from './layout.ts'
 import { styleSheet } from './style.ts'
 import { createMeasurer } from './text.ts'
@@ -25,6 +26,7 @@ const readingStyles = `
   button, input[type=submit], input[type=search] { box-sizing: border-box; }
   body { margin: 8px; font-size: 16px; color: #202b31; }
   a { display: inline; color: #2358ad; }
+  img { display: inline-block; }
   center, [align=center] { text-align: center; }
   [align=left] { text-align: left; }
   [align=right] { text-align: right; }
@@ -38,13 +40,17 @@ const readingStyles = `
   button { display: inline-block; background: #2657ad; color: white; padding: 10px; border-radius: 6px; }
 `
 
-export const createTaffyRenderer: CreateRenderer = async (doc, files, reading) => {
+export const createTaffyRenderer: CreateRenderer = async (doc, files, reading, artwork) => {
   const images = await decodeImages(files)
   const defaults = baseStyles + (reading ? readingStyles : '')
-  const sheet = styleSheet(doc.styles, defaults)
+  const assets = artwork && pageArtwork(artwork, images)
+  const sheet = styleSheet(doc.styles, defaults, assets?.onFont)
+  if (artwork && assets) await assets.prepare(doc.body, sheet(artwork.width, artwork.height, doc.revision))
   const measure = createMeasurer()
-  return (width: number, height = 0) => {
+  const render = (width: number, height = 0) => {
     const styles = sheet(width, height, doc.revision)
-    return layout(doc.body, width, styles, images, measure, height)
+    const styled: typeof styles = assets ? (node, parent) => assets.apply(styles(node, parent)) : styles
+    return layout(doc.body, width, styled, images, measure, height)
   }
+  return Object.assign(render, { dispose: assets?.dispose })
 }

@@ -34,6 +34,7 @@ export interface Page {
   takeNavigation(): Navigation | undefined
   setFragment(hash: string): void
   resize(width: number, height?: number): void
+  searchURL?(id: number): URL | undefined
   input(id: number, value: string): void
   hitTest(x: number, y: number): Element | undefined
   pointerDown(x: number, y: number): void

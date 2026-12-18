@@ -2,6 +2,7 @@ import { userAgents, webURL } from '../network/index.ts'
 import { contains, type Frame } from '../render/index.ts'
 import type { RuntimeHost, ScriptRuntime } from '../runtime/index.ts'
 import type { CreatePage, Navigation, Page } from './index.ts'
+import { discoverSearch, searchURL } from './search.ts'
 import { collectResources } from './resources.ts'
 
 export const createPage: CreatePage = async (services, html, width, options) => {
@@ -9,7 +10,10 @@ export const createPage: CreatePage = async (services, html, width, options) => 
   let height = options.height ?? 0
   loader?.signal.throwIfAborted()
   const doc = services.createDocument(html)
-  const pictures = await collectResources(doc, loader)
+  const [pictures, search] = await Promise.all([
+    collectResources(doc, loader),
+    loader && discoverSearch(doc, loader, services.createDocument),
+  ])
   loader?.signal.throwIfAborted()
   const render = await services.createRenderer(doc, pictures ?? images, !!loader)
   loader?.signal.throwIfAborted()
@@ -20,6 +24,8 @@ export const createPage: CreatePage = async (services, html, width, options) => 
   let frameCount = 0
   let closed = false
   let pressed: number | undefined
+  let edited: number | undefined
+  let scriptFailed = false
   let address = loader?.address
   let timerTasks = 0
   let pending: Navigation | undefined
@@ -78,6 +84,7 @@ export const createPage: CreatePage = async (services, html, width, options) => 
   }
 
   function report(error: unknown) {
+    scriptFailed = true
     if (errors.length < 32) errors.push(String(error).replace(/[\u0000-\u001f]/g, ' ').slice(0, 200))
   }
 
@@ -127,10 +134,15 @@ export const createPage: CreatePage = async (services, html, width, options) => 
       version = -1
       commit()
     },
+    searchURL(id) {
+      if (closed || !scriptFailed) return
+      return searchURL(doc, frame, search, edited, id)
+    },
     input(id: number, value: string) {
       if (closed) return
       const field = frame.targets.find(box => box.field && box.node.nodeId === id)?.node
       if (!field || 'readonly' in field.attrs) return
+      edited = id
       field.value = value
       dispatch(id, 'input')
       page.onUpdate?.()

@@ -5,11 +5,15 @@ import { test, type TestContext } from 'node:test'
 import { Browser } from '../apps/desktop/src/browser.ts'
 import { barHeight } from '../apps/desktop/src/toolbar.ts'
 
-async function visit(t: TestContext, html: string) {
+async function visit(t: TestContext, html: string, descriptor?: string) {
   const requests: URL[] = []
   const server = createServer((req, res) => {
     const url = new URL(req.url!, 'http://' + req.headers.host)
     requests.push(url)
+    if (url.pathname === '/search.xml' && descriptor) {
+      res.writeHead(200, { 'Content-Type': 'application/xml' }).end(descriptor)
+      return
+    }
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.end(url.pathname === '/' ? html : '<p>Submitted</p>')
   })
@@ -21,7 +25,7 @@ async function visit(t: TestContext, html: string) {
   const app = await Browser.start(700, 480)
   t.after(() => app.close())
   await app.open('http://127.0.0.1:' + addr.port + '/')
-  assert.deepEqual(app.page.errors, [])
+  if (!descriptor) assert.deepEqual(app.page.errors, [])
 
   async function click(id: string) {
     const box = app.page.frame.targets.find(b => b.node.attrs.id === id)
@@ -132,4 +136,54 @@ test('edits start from the current value when an input handler changes the field
   assert.equal(app.editor?.text, 'A')
   app.edit('insert', '中')
   assert.equal(app.page.doc.getElementById('field')?.value, 'A中')
+})
+
+const searchPage = `<link rel="search" type="application/opensearchdescription+xml" href="/search.xml">
+  <section><div><textarea id="widget" rows="1"></textarea><button id="find">Search</button></div>
+  <form action="/find" style="display:none"><input name="q">
+    <input type="hidden" name="trace" value="tracking"><input type="submit" value="Search"></form></section>
+  <script>missingWidget()</script>`
+const descriptor = `<?xml version="1.0"?><OpenSearchDescription>
+  <Url type="text/html" template="/find?q={searchTerms}"/>
+  </OpenSearchDescription>`
+
+test('a failed search widget uses the advertised GET template on Enter or an explicit click', async t => {
+  for (const action of ['enter', 'click']) {
+    const { app, requests, click } = await visit(t, searchPage, descriptor)
+    assert.match(app.page.takeErrors()[0]!, /missingWidget/)
+    await click('find')
+    assert.equal(requests.length, 2)
+    await click('widget')
+    app.edit('insert', '中文 & C++')
+    if (action === 'enter') await app.enter()
+    else await click('find')
+    assert.equal(requests.at(-1)?.pathname, '/find')
+    assert.deepEqual([...requests.at(-1)!.searchParams], [['q', '中文 & C++']])
+  }
+})
+
+test('search fallback rejects unrelated fields, working scripts and ambiguous or external targets', async t => {
+  const cases = [
+    [searchPage.replace('missingWidget()', ''), descriptor],
+    [searchPage.replace('rows="1"', 'rows="4"'), descriptor],
+    [searchPage.replace('rows="1"', 'rows="1" name="message"'), descriptor],
+    [searchPage.replace('Search</button>', 'Submit</button>'), descriptor],
+    [searchPage.replace('<section>', '<input type="search"><section>'), descriptor],
+    [searchPage, descriptor.replace('/find?', 'https://other.invalid/find?')],
+    [searchPage, descriptor.replace('/find?', '/different?')],
+    [searchPage, descriptor.replace('?q=', '?wrong=')],
+    [searchPage.replace('href="/search.xml"', 'href="https://other.invalid/search.xml"'), descriptor],
+    [searchPage, '<!DOCTYPE html><html></html>'],
+  ] as const
+  for (const [html, xml] of cases) {
+    const { app, requests, click } = await visit(t, html, xml)
+    await click('widget')
+    app.edit('insert', 'test')
+    await app.enter()
+    await click('find')
+    assert.equal(new URL(app.address).pathname, '/')
+    assert.ok(requests.every(url => ['/', '/search.xml'].includes(url.pathname)))
+    assert.ok(requests.every(url => !url.search))
+    app.close()
+  }
 })

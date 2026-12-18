@@ -96,7 +96,7 @@ export const loadDocument: LoadDocument = async (address, cancel, mode = 'deskto
   const html = new TextDecoder(charset ?? 'utf-8').decode(data)
   const resources = new Map<string, Promise<string>>()
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(9000)])
-  async function text(src: string, kind: 'style' | 'script') {
+  async function text(src: string, kind: 'style' | 'script' | 'opensearch') {
     let target: URL
     try { target = webURL(src, url.href) } catch { return '' }
     if (target.origin !== url.origin) return ''
@@ -107,12 +107,13 @@ export const loadDocument: LoadDocument = async (address, cancel, mode = 'deskto
     const loading = request(userAgent, target, deadline, kind === 'style' ? 'text/css,*/*;q=0.1' : '*/*').then(async response => {
       const type = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
       const supported = kind === 'style' ? type === 'text/css'
+        : kind === 'opensearch' ? ['application/opensearchdescription+xml', 'application/xml', 'text/xml'].includes(type)
         : /^(text|application)\/(java|ecma)script$/.test(type)
       if (!response.ok || !supported) {
         await response.body?.cancel()
         return ''
       }
-      return (await read(response, 256 * 1024)).toString('utf8')
+      return (await read(response, kind === 'opensearch' ? 16384 : 256 * 1024)).toString('utf8')
     }).catch(() => '')
     resources.set(key, loading)
     return loading

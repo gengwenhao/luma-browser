@@ -82,9 +82,10 @@ export class Browser {
     return this.#navigate(address, address === this.address ? this.#index : undefined)
   }
 
-  async #submit(id: number) {
+  async #submit(id: number, fromButton = false) {
     try {
-      const url = this.page.doc.formURL(id, this.address)
+      const url = this.page.doc.formURL(id, this.address) ?? this.page.searchURL?.(id)
+      if (!url && fromButton && !this.page.doc.hasForm(id)) return
       if (!url || url.origin !== new URL(this.address).origin) {
         this.status = '仅支持向当前网站提交 GET 表单'
         return
@@ -262,8 +263,8 @@ export class Browser {
     } else if (node && control(node) === 'text' && !('readonly' in node.attrs)) {
       this.editor = new Editor(node.value ?? '', node.nodeId)
       this.#checkFocus()
-    } else if (node && control(node) === 'submit' && this.page.doc.hasForm(node.nodeId)) {
-      return this.#submit(node.nodeId)
+    } else if (node && control(node) === 'submit') {
+      return this.#submit(node.nodeId, true)
     }
     this.scrollBy(0)
   }

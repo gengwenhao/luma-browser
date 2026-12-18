@@ -12,6 +12,6 @@ export interface NetworkDocument {
   readonly address: string
   readonly userAgent: string
   readonly signal: AbortSignal
-  text(src: string, kind: 'style' | 'script'): Promise<string>
+  text(src: string, kind: 'style' | 'script' | 'opensearch'): Promise<string>
   pictures(sources: string[]): Promise<ReadonlyMap<string, Buffer>>
 }

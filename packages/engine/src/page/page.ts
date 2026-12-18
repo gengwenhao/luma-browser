@@ -48,6 +48,9 @@ export const createPage: CreatePage = async (services, html, width, options) => 
     },
     userAgent: loader?.userAgent ?? userAgents.desktop, startedAt,
     address: () => address ?? 'about:blank',
+    reload() {
+      if (address) pending = { address, replace: true }
+    },
     navigate(url, replace) {
       if (!address) return
       const target = webURL(url, address)
@@ -126,8 +129,11 @@ export const createPage: CreatePage = async (services, html, width, options) => 
     },
     input(id: number, value: string) {
       if (closed) return
-      doc.node(id).value = value
+      const field = frame.targets.find(box => box.field && box.node.nodeId === id)?.node
+      if (!field || 'readonly' in field.attrs) return
+      field.value = value
       dispatch(id, 'input')
+      page.onUpdate?.()
     },
     pointerDown(x: number, y: number) {
       pressed = hitTest(x, y)?.nodeId

@@ -1,5 +1,5 @@
 // This file is evaluated inside QuickJS. Node objects never become page globals.
-((find, read, write, mutate, encode, timer, historyChange, navigate) => {
+((find, read, write, mutate, encode, timer, historyChange, navigate, reloadPage) => {
   const ids = new WeakMap()
   const nodes = (selector, root) => JSON.parse(find(String(selector), 2, root)).map(wrap)
   const content = value => ids.get(value) ?? String(value)
@@ -43,6 +43,8 @@
       set textContent(value) { set('textContent', value) },
       get innerText() { return get('textContent') },
       set innerText(value) { set('textContent', value) },
+      get name() { return get('name') },
+      set name(value) { set('name', value) },
       get value() { return get('value') },
       set value(value) { set('value', value) },
       get hidden() { return !!get('hidden') },
@@ -96,7 +98,7 @@
     set href(value) { navigate(String(value), 0) },
     assign(value) { navigate(String(value), 0) },
     replace(value) { navigate(String(value), 1) },
-    reload() { navigate(this.href, 1) },
+    reload() { reloadPage() },
     toString() { return this.href },
   }
   for (const name of ['origin', 'host', 'hostname', 'port', 'protocol', 'pathname', 'search', 'hash']) {

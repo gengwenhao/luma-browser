@@ -66,9 +66,11 @@ async function requestDocument(url: URL, signal: AbortSignal, userAgent: string)
   for (let hops = 0; hops <= 5; hops++) {
     const response = await request(userAgent, url, signal, 'text/html', 'manual')
     const location = response.headers.get('location')
-    if (!location || ![301, 302, 303, 307, 308].includes(response.status)) return response
+    if (!location || ![301, 302, 303, 307, 308].includes(response.status)) return { response, url }
     await response.body?.cancel()
-    url = redirectURL(location, url.href)
+    const next = redirectURL(location, url.href)
+    if (!location.includes('#')) next.hash = url.hash
+    url = next
   }
   throw new Error('Too many redirects')
 }
@@ -76,13 +78,12 @@ async function requestDocument(url: URL, signal: AbortSignal, userAgent: string)
 export const loadDocument: LoadDocument = async (address, cancel, mode = 'desktop') => {
   const userAgent = userAgents[mode]
   const signal = AbortSignal.any([cancel, AbortSignal.timeout(15000)])
-  const response = await requestDocument(webURL(address), signal, userAgent)
+  const { response, url } = await requestDocument(webURL(address), signal, userAgent)
   const type = response.headers.get('content-type') ?? ''
   if (!response.ok || !/^text\/html(?:;|$)/i.test(type)) {
     await response.body?.cancel()
     throw new Error(response.ok ? 'Unsupported content' : 'HTTP ' + response.status)
   }
-  const url = webURL(response.url)
   const data = await read(response, 2 * 1024 * 1024)
   const charset = /charset\s*=\s*["']?([\w-]+)/i.exec(type)?.[1] ??
     /<meta\b[^>]*charset\s*=\s*["']?([\w-]+)/i.exec(data.toString('latin1', 0, 1024))?.[1]

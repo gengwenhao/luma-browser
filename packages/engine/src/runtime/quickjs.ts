@@ -87,6 +87,7 @@ export const startQuickJS: CreateRuntime = async (doc, host) => {
     vm.newFunction('timer', (id, delay) => vm.newNumber(Number(host.timer(number(id), number(delay))))),
     vm.newFunction('history', (url, replace) => host.history(string(url), Boolean(number(replace)))),
     vm.newFunction('navigate', (url, replace) => host.navigate(string(url), Boolean(number(replace)))),
+    vm.newFunction('reload', () => host.reload()),
   ]
   const install = vm.unwrapResult(vm.evalCode(bindings, 'web-api.js'))
   const dispatch = vm.unwrapResult(vm.callFunction(install, vm.undefined, ...bridge))

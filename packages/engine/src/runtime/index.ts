@@ -7,6 +7,7 @@ export interface RuntimeHost {
   history(url: string, replace: boolean): void
   address(): string
   navigate(url: string, replace: boolean): void
+  reload(): void
 }
 
 // Each call drains its microtasks before returning. A true result cancels the default action.

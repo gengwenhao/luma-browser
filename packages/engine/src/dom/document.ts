@@ -13,12 +13,11 @@ class Document implements PageDocument {
   readonly styles: string[] = []
   readonly scripts: string[] = []
   readonly #nodes = new Map<number, Element>()
-  readonly #forms = new Map<number, Element>()
   #nextId = 1
   revision = 0
 
   constructor(html: string) {
-    const convert = (source: HTML.Element, depth = 0, form?: Element, parent?: Element): Element => {
+    const convert = (source: HTML.Element, depth = 0, parent?: Element): Element => {
       if (depth > 128 || this.#nodes.size >= 12000) throw new Error('Document too complex')
       const node: Element = {
         nodeId: this.#nextId++,
@@ -28,10 +27,8 @@ class Document implements PageDocument {
         children: [],
       }
       this.#nodes.set(node.nodeId, node)
-      if (node.tag === 'form') form = node
-      if (form && (node.tag === 'input' || node.tag === 'textarea' || node.tag === 'button')) this.#forms.set(node.nodeId, form)
       for (const child of source.childNodes) {
-        if ('tagName' in child) node.children.push(convert(child, depth + 1, form, node))
+        if ('tagName' in child) node.children.push(convert(child, depth + 1, node))
         else if ('value' in child) node.children.push(child.value)
       }
       if (node.tag === 'textarea') node.value = textOf(node)
@@ -82,6 +79,7 @@ class Document implements PageDocument {
   clone(node: Element, deep: boolean): Element {
     const copy = this.createElement(node.tag)
     copy.attrs = { ...node.attrs }
+    if (node.value !== undefined) copy.value = node.value
     if (node.style) copy.style = { ...node.style }
     if (deep) for (const child of node.children) {
       if (typeof child === 'string') copy.children.push(child)
@@ -128,7 +126,7 @@ class Document implements PageDocument {
       if (value) target.style[name.slice(6)] = value
       else delete target.style[name.slice(6)]
     } else if (name.startsWith('remove.')) delete target.attrs[name.slice(7)]
-    else if (['class', 'id', 'style', 'title', 'src', 'alt', 'type', 'open'].includes(name) ||
+    else if (['class', 'id', 'style', 'title', 'src', 'alt', 'type', 'open', 'name', 'form', 'action', 'method', 'disabled', 'readonly'].includes(name) ||
       /^(data|aria)-[a-z0-9-]{1,80}$/.test(name)) target.attrs[name] = value
     else if (name === 'hidden') {
       if (value) target.attrs.hidden = ''
@@ -141,19 +139,37 @@ class Document implements PageDocument {
     return this.#nodes.values()
   }
 
-  hasForm(id: number) { return this.#forms.has(id) }
+  // A script can move or clone entire subtrees, so resolve ownership from the live document.
+  #owner(node?: Element) {
+    if (!node || !['input', 'textarea', 'button'].includes(node.tag)) return
+    let ancestor = node.parent
+    let form: Element | undefined
+    while (ancestor && ancestor !== this.documentElement) {
+      if (!form && ancestor.tag === 'form') form = ancestor
+      ancestor = ancestor.parent
+    }
+    if (!ancestor) return
+    if (node.attrs.form !== undefined) {
+      if (!node.attrs.form) return
+      const explicit = this.getElementById(node.attrs.form)
+      return explicit?.tag === 'form' ? explicit : undefined
+    }
+    return form
+  }
+
+  hasForm(id: number) { return !!this.#owner(this.#nodes.get(id)) }
 
   formURL(id: number, base: string) {
-    const form = this.#forms.get(id)
+    const form = this.#owner(this.#nodes.get(id))
     if (!form || (form.attrs.method ?? 'get').toLowerCase() !== 'get') return
     const url = new URL(form.attrs.action || base, base)
     const query = new URLSearchParams()
-    for (const [key, owner] of this.#forms) {
-      if (owner !== form) continue
-      const node = this.#nodes.get(key)
-      if (!node || !node.attrs.name || 'disabled' in node.attrs) continue
-      if (control(node) === 'text' || node.attrs.type?.toLowerCase() === 'hidden' ||
-        (key === id && control(node) === 'submit')) {
+    const formId = form.attrs.id && this.getElementById(form.attrs.id) === form ? form.attrs.id : undefined
+    for (const node of this.#descendants(this.documentElement)) {
+      if (!node.attrs.name || 'disabled' in node.attrs) continue
+      if (node.attrs.form !== undefined ? node.attrs.form !== formId : this.#owner(node) !== form) continue
+      if (control(node) === 'text' || (node.tag === 'input' && node.attrs.type?.toLowerCase() === 'hidden') ||
+        (node.nodeId === id && control(node) === 'submit')) {
         query.append(node.attrs.name, node.value ?? node.attrs.value ?? '')
       }
     }
@@ -179,7 +195,6 @@ class Document implements PageDocument {
     const detach = (child: Element | string) => {
       if (typeof child === 'string') return
       this.#nodes.delete(child.nodeId)
-      this.#forms.delete(child.nodeId)
       child.children.forEach(detach)
     }
     target.children.forEach(detach)

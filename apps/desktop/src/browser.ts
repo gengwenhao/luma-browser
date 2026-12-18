@@ -52,9 +52,10 @@ export class Browser {
   edit(key: string, text = '') {
     const editor = this.editor
     if (!editor) return
+    const before = editor.text
     if (key === 'insert') editor.insert(text)
     else editor.key(key)
-    if (editor.fieldId) this.page.input(editor.fieldId, editor.text)
+    if (editor.fieldId && before !== editor.text) this.page.input(editor.fieldId, editor.text)
   }
 
   cancel() {
@@ -139,9 +140,7 @@ export class Browser {
       } else {
         this.status = '正在打开 ' + new URL(address).host + '…'
         next = await this.#engine.openURL(address, this.width, this.height - barHeight, request.signal, this.#agentMode)
-        const finalURL = new URL(next.address ?? address)
-        if (!finalURL.hash) finalURL.hash = new URL(address).hash
-        address = finalURL.href
+        address = next.address ?? address
       }
     } catch (error) {
       if (request.signal.aborted) return
@@ -173,8 +172,17 @@ export class Browser {
     this.editor = undefined
   }
 
+  #checkFocus() {
+    const id = this.editor?.fieldId
+    if (!id) return
+    const field = this.page.frame.targets.find(box => box.field && box.node.nodeId === id)?.node
+    if (!field || 'readonly' in field.attrs) this.editor = undefined
+    else if (this.editor?.text !== (field.value ?? '')) this.editor = new Editor(field.value ?? '', id)
+  }
+
   #connect() {
     this.page.onUpdate = () => {
+      this.#checkFocus()
       this.scrollBy(0)
       this.onUpdate?.()
     }
@@ -203,6 +211,7 @@ export class Browser {
     this.width = width
     this.height = height
     this.page.resize(width, this.page.address ? height - barHeight : 0)
+    this.#checkFocus()
     this.scrollBy(0)
   }
 
@@ -252,6 +261,7 @@ export class Browser {
       }
     } else if (node && control(node) === 'text' && !('readonly' in node.attrs)) {
       this.editor = new Editor(node.value ?? '', node.nodeId)
+      this.#checkFocus()
     } else if (node && control(node) === 'submit' && this.page.doc.hasForm(node.nodeId)) {
       return this.#submit(node.nodeId)
     }

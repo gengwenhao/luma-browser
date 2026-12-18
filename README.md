@@ -4,7 +4,11 @@
 
 Luma 是一个用 Node.js 和 TypeScript 编写的教学浏览器。输入一个网址，可以沿着源码追踪 HTML、CSS 和 JavaScript 如何变成窗口里的一帧画面。网络页面和内置文章使用同一套 DOM、脚本调度、布局和绘制代码。
 
-## 启动
+## 下载和启动
+
+[下载桌面版](https://github.com/gengwenhao/luma-browser/releases/latest) 后完整解压。macOS 根据芯片选择 `macOS-arm64` 或 `macOS-x64`，打开 `Luma.app`。Windows x64 保留整个目录，运行 `Luma.exe`。压缩包内含运行时和字体。macOS 版使用临时签名，未经 Apple 公证。Windows 版未做代码签名。系统可能限制运行。
+
+### 从源码启动
 
 使用 Node.js 22.18+ 和 pnpm 12。首次安装需要从 GitHub Releases 下载 SDL 平台库。
 
@@ -21,11 +25,11 @@ pnpm start
 
 ## 支持范围
 
-- **网络**　支持 HTTP 和 HTTPS 导航、重定向、后退、前进、刷新、相对链接和同源 GET 表单。子资源支持同源 CSS、经典脚本、PNG、JPEG、WebP、静态 SVG 子集和视频封面。HTTPS 页面要求跳转到 HTTP 时会提示确认。
-- **渲染**　支持部分 CSS 选择器、继承、自定义属性、宽高媒体查询和 `clamp()`。使用 Taffy 计算块级、Flexbox 和 Grid 布局，按实际字体分行，支持基础定位和裁切。
-- **输入**　文本框与 `textarea` 共用单行编辑器。可用回车提交同源 GET 表单，暂不支持多行编辑。
+- **网络**　支持 HTTP 和 HTTPS 导航、重定向、后退、前进、刷新、相对链接和同源 GET 表单。经典脚本和静态 SVG 限同源。支持 PNG、JPEG、WebP、视频封面和部分 WOFF2 字体。跨站样式表、位图和字体需要 HTTPS 和服务器明确允许的跨域响应。HTTPS 页面要求跳转到 HTTP 时会提示确认。
+- **渲染**　支持部分 CSS 选择器、继承、自定义属性、宽高媒体查询和 `clamp()`。使用 Taffy 计算块级、Flexbox 和 Grid 布局，按实际字体分行，支持基础定位、裁切、线性渐变和居中的 `object-fit`。
+- **输入**　文本框与 `textarea` 共用单行编辑器。可用回车提交同源 GET 表单。脚本报错时，满足[匹配条件](docs/architecture.md#站内搜索)的单行搜索控件可使用站点声明的 OpenSearch 地址。暂不支持多行编辑。
 - **脚本**　QuickJS 执行内联和同源外部脚本。支持节点查询与插入、文本和属性修改、点击与输入事件、Promise、定时器、`navigator.userAgent`、`performance.now()` 和基础 `location` 导航。尚未实现模块脚本、完整事件传播、页面端 `fetch` 和视频播放。
-- **平台**　已在 macOS arm64 验证原生窗口。Windows x64 是目标平台，尚待实机验证。应用没有完整的进程隔离，适合受控的学习页面，请勿用于登录或处理敏感信息。
+- **平台**　目标平台为 macOS arm64、macOS x64 和 Windows x64。各版本测试范围见[发行说明](https://github.com/gengwenhao/luma-browser/releases)。应用没有完整的进程隔离，适合受控的学习页面，请勿用于登录或处理敏感信息。
 
 ## 单独替换一个模块
 
@@ -63,7 +67,14 @@ node --test tests/modules.test.ts
 | `pnpm render` | 无窗口导出 `out/coast.png` 和 `out/expanded.png` |
 | `pnpm check` | 类型检查和自动化测试，网络测试使用临时 HTTP 服务 |
 | `pnpm e2e` | 用本地测试页验证桌面窗口、重排、输入和导航，需要图形会话 |
+| `pnpm package` | 在当前平台打包，解压并复测，输出到 `out/releases/` |
 | `pnpm dev` | 监听 TypeScript 模块变化并重启窗口 |
+
+## 构建桌面版
+
+使用带有许可证文件的官方 Node.js 发行版。macOS 需要 Xcode Command Line Tools。Windows x64 需要 .NET Framework 4 的 C# 编译器和系统的 `tar.exe`。打包会启动隐藏窗口，请在图形会话中运行。
+
+[桌面构建流程](.github/workflows/desktop.yml)由维护者手动启动，在三个独立系统上执行测试和打包。工作区的 `private: true` 用来防止向 npm 发布。源码按 MIT 许可公开，桌面包通过 GitHub Releases 分发。
 
 ## 延伸阅读
 

@@ -56,7 +56,7 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 
 ### 内核与第三方库的分工
 
-- **文档与样式。** 用 [parse5](https://parse5.js.org/) 读 HTML，转换成内核节点。用 [PostCSS](https://postcss.org/api/) 读 CSS 规则，自己处理选择器匹配、优先级、继承和默认值。支持标签、类名、ID、复合选择器、子元素和后代关系。
+- **文档与样式。** 用 [parse5](https://parse5.js.org/) 读 HTML，转换成内核节点。用 [PostCSS](https://postcss.org/api/) 读 CSS 规则，自己处理选择器匹配、优先级、继承和默认值。支持标签、类名、ID、复合选择器、子元素和后代关系。为减少逐节点扫描，按最右侧选择器中的 ID、类名或标签建立索引。匹配结果按优先级和源码顺序合并，文档变更时清空缓存。
 - **布局与绘制。** [Taffy](https://github.com/DioxusLabs/taffy) 负责块级、Flexbox 和 Grid 的盒子尺寸和位置。[taffy-layout](https://github.com/ByteLandTechnology/taffy-layout) 提供 WebAssembly 绑定。Luma 测量文字、计算换行、生成绘制指令与命中区域，再交给 Skia 绘制。
 - **脚本与宿主。** [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) 在 WebAssembly 中运行 QuickJS。Node 的 V8 运行宿主代码，QuickJS 执行页面脚本。宿主注册 Web API、执行 Promise 任务并释放对象。
 - **资源。** [网络模块](../packages/engine/src/network/fetch.ts) 使用 [Node.js fetch](https://nodejs.org/api/globals.html#fetch) 请求主文档、样式、脚本和图片。网络权限留在加载器中，尚未向网页脚本提供 `fetch`。
@@ -107,7 +107,17 @@ Node.js 接收窗口事件与计时器回调，QuickJS 执行脚本和 Promise �
 
 普通 JS 异常结束当前回调，已完成的 DOM 修改仍可提交。执行超时会停用当前上下文，重载时重新创建。导航失败保留当前文档，后发的导航会取消尚未完成的请求。
 
-主文档限制为 2 MiB。每页最多加载 12 个同源样式或脚本资源，每个上限为 256 KiB。检查前八个图片地址，仅接收同源 PNG、JPEG、WebP 和受限的静态 SVG。图片宽高各不超过 2048 px，单个文件不超过 1 MiB，SVG 上限为 64 KiB。网络错误和不支持的资源会影响页面完整性。应用没有完整浏览器的进程隔离，适合受控的学习页面。
+主文档上限 2 MiB。样式表、经典脚本和搜索描述共用 12 个请求名额。样式表与脚本的单文件上限为 256 KiB。同源图片先过滤无效和跨域地址，再取前 8 个。图片宽高各不超过 2048 px，单个文件不超过 1 MiB。同源静态 SVG 的上限为 64 KiB。
+
+初次排版前，[资源准备](../packages/engine/src/render/artwork.ts)按样式查找可见图片和文字使用的字体。额外尝试最多 4 个跨站位图和 3 个 WOFF2 字体。跨站样式表、位图和字体使用不带凭据的 HTTPS 请求，禁止重定向，校验响应的 `Access-Control-Allow-Origin`。脚本与搜索描述仍限同源。已注册的字体随页面关闭或加载取消而释放。
+
+### 站内搜索
+
+Luma 按提交时的 DOM 顺序收集 GET 表单字段。复制或移动控件后，以当前表单和 `form` 属性为准。
+
+部分网站把输入区放在表单外，通过脚本发起搜索。[搜索兼容逻辑](../packages/engine/src/page/search.ts)仅在页面脚本报错后启用。页面需提供同源 [OpenSearch 描述](https://developer.mozilla.org/en-US/docs/Web/XML/Guides/OpenSearch)和匹配的隐藏 GET 表单。可见区域只能有一个符合条件的单行输入区和一个提交按钮，按钮文字须与隐藏表单一致。用户输入后按回车或点击按钮，只向声明的同源地址发送关键词。缺少条件时不代为提交。
+
+网页脚本、网站资源和本机窗口仍在同一个应用进程中，适合受控的学习页面。
 
 [脚本跳转](../packages/engine/src/index.ts) 与 HTTP 跳转共用协议检查。页面尝试从 HTTPS 切换到 HTTP 时，桌面端显示[连接提示](../apps/desktop/src/redirect.ts)。选择继续仅允许当前这次跳转，返回时不会发送该请求。
 

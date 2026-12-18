@@ -11,7 +11,7 @@
     "start": "node apps/desktop/src/main.ts",
     "dev": "node --watch apps/desktop/src/main.ts",
     "render": "node apps/desktop/src/render.ts",
-    "test": "node --test tests/desktop.test.ts tests/engine.test.ts tests/web.test.ts tests/navigation.test.ts tests/layout.test.ts tests/loading.test.ts",
+    "test": "node --test \"tests/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "check": "pnpm typecheck && pnpm test"
   },

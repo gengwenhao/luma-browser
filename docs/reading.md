@@ -35,7 +35,7 @@ Luma 的[布局模块](../packages/engine/src/render/layout.ts)还会生成绘�
 | [第 9 章](https://github.com/browserengineering/book/blob/43a7f63806a3ba48ceb9521a47bff93ed74748a6/src/lab9.py#L80-L87) | 每次写入 `innerHTML` 都调用 `render()` | 可能重复计算布局 |
 | [第 12 章](https://github.com/browserengineering/book/blob/43a7f63806a3ba48ceb9521a47bff93ed74748a6/src/lab12.py#L128-L148) | 写入后标记页面需要更新 | 同一帧之前的修改可以合并 |
 
-继续看[第 12 章的帧调度](https://github.com/browserengineering/book/blob/43a7f63806a3ba48ceb9521a47bff93ed74748a6/src/lab12.py#L258-L296)。页面先处理帧回调，再按标记决定是否重新计算样式、布局和绘制指令。Luma 的[页面调度](../packages/engine/src/page/index.ts)用文档修订号合并同一次点击中的多次 `textContent` 写入。
+继续看[第 12 章的帧调度](https://github.com/browserengineering/book/blob/43a7f63806a3ba48ceb9521a47bff93ed74748a6/src/lab12.py#L258-L296)。页面先处理帧回调，再按标记决定是否重新计算样式、布局和绘制指令。Luma 的[页面调度](../packages/engine/src/page/page.ts)用文档修订号合并同一次点击中的多次 `textContent` 写入。
 
 ## 4. 换一个 JS 引擎，哪些部分需要重写
 

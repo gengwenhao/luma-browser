@@ -26,7 +26,7 @@ pnpm start skill-runner.com
 ## 从网址读到页面
 
 1. 在 [浏览器控制器](apps/desktop/src/browser.ts) 的 `open` 处设断点，输入网址。[网络加载器](packages/engine/src/network/fetch.ts) 的 `loadDocument` 返回 HTML、最终地址和同源资源的加载方法。
-2. [页面入口](packages/engine/src/page/index.ts) 构建文档。[资源收集](packages/engine/src/page/resources.ts) 按文档顺序组织样式和脚本，脚本可同步修改当前文档。
+2. [页面入口](packages/engine/src/page/page.ts) 构建文档。[资源收集](packages/engine/src/page/resources.ts) 按文档顺序组织样式和脚本，脚本可同步修改当前文档。
 3. [样式计算](packages/engine/src/render/style.ts) 处理选择器和优先级，[样式转换](packages/engine/src/render/taffy.ts) 将尺寸和布局属性传给 Taffy。[布局模块](packages/engine/src/render/layout.ts) 用 Skia 测量文字，按排版结果生成绘制指令。最后由 [Skia](packages/engine/src/render/skia.ts) 画出像素并交给 [SDL 窗口](apps/desktop/src/main.ts)。
 
 [网页交互测试](tests/navigation.test.ts) 用本地 HTTP 服务分别提供 HTML、CSS 和 JS。点击按钮后，脚本修改文字和根元素的类名。测试检查 DOM、背景像素和历史记录。
@@ -37,7 +37,7 @@ pnpm start skill-runner.com
 
 ## 从一次点击读代码
 
-点击主页按钮回到[内置文章](examples/coast.html)，再点击「展开全文」。[页面调度](packages/engine/src/page/index.ts) 用坐标找到按钮，将事件交给 [QuickJS](packages/engine/src/runtime/quickjs.ts)。[Web API](packages/engine/src/runtime/web-api.js) 将两次 `textContent` 写入传给 [DOM](packages/engine/src/dom/document.ts)。同步回调和 Promise 微任务结束后，页面只进行一次重排。
+点击主页按钮回到[内置文章](examples/coast.html)，再点击「展开全文」。[页面调度](packages/engine/src/page/page.ts) 用坐标找到按钮，将事件交给 [QuickJS](packages/engine/src/runtime/quickjs.ts)。[Web API](packages/engine/src/runtime/web-api.js) 将两次 `textContent` 写入传给 [DOM](packages/engine/src/dom/document.ts)。同步回调和 Promise 微任务结束后，页面只进行一次重排。
 
 运行 `node --test --test-name-pattern="event loop" tests/engine.test.ts` 可以单独验证[一次点击、Promise 与定时器的执行顺序](tests/engine.test.ts)。计时器由 Node.js 调度，页面通过 `dispatch()` 执行回调，QuickJS 处理 Promise 微任务，最后由 `commit()` 判断是否需要重新布局。
 

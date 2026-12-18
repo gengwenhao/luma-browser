@@ -27,7 +27,7 @@ function update() {
   const title = (browser.title || new URL(browser.address).hostname) + ' · Luma'
   if (title !== lastTitle) win.setTitle(title)
   lastTitle = title
-  for (const error of browser.page.errors.splice(0)) console.error(error)
+  for (const error of browser.page.takeErrors()) console.error(error)
   invalidate()
 }
 

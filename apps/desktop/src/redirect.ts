@@ -1,9 +1,9 @@
-import { openPage } from '@luma/engine'
+import type { Engine } from '@luma/engine'
 
 // This document has no network loader or page scripts. Keep the target URL in the controller.
-export function redirectNotice(target: URL, width: number) {
+export function redirectNotice(target: URL, width: number, engine: Engine) {
   const host = target.host.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  return openPage(`<!doctype html>
+  return engine.openPage(`<!doctype html>
     <title>连接未加密</title>
     <style>
       body { padding: 0 24px; color: #203241; }

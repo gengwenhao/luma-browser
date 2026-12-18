@@ -116,6 +116,8 @@ test('a thrown script leaves prior DOM writes intact and reports the error', asy
   t.after(() => page.close())
   click(page)
   assert.match(page.errors[0]!, /boom/)
+  assert.match(page.takeErrors()[0]!, /boom/)
+  assert.deepEqual(page.takeErrors(), [])
   assert.equal(page.frameCount, 2)
   assert.equal(textOf(page.doc.getElementById('b')!), 'saved')
 })

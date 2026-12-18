@@ -1,6 +1,7 @@
 import { createCanvas } from '@napi-rs/canvas'
 import {
-  control, font, InsecureRedirect, openURL, paint, redirectURL, typedURL, webURL, type AgentMode, type Page,
+  control, defaultEngine, font, InsecureRedirect, paint, redirectURL, typedURL, webURL,
+  type AgentMode, type Engine, type Page,
 } from '@luma/engine'
 import { Editor } from './editor.ts'
 import { home, loadArticle } from './library.ts'
@@ -24,17 +25,19 @@ export class Browser {
   #closed = false
   #redirect?: URL
   readonly #agentMode: AgentMode
+  readonly #engine: Engine
 
-  private constructor(page: Page, width: number, height: number, agentMode: AgentMode) {
+  private constructor(page: Page, width: number, height: number, agentMode: AgentMode, engine: Engine) {
     this.#agentMode = agentMode
+    this.#engine = engine
     this.page = page
     this.width = width
     this.height = height
     this.#connect()
   }
 
-  static async start(width: number, height: number, agentMode: AgentMode = 'desktop') {
-    return new Browser(await loadArticle(home, width), width, height, agentMode)
+  static async start(width: number, height: number, agentMode: AgentMode = 'desktop', engine: Engine = defaultEngine) {
+    return new Browser(await loadArticle(home, width, engine), width, height, agentMode, engine)
   }
 
   get title() { return this.page.doc.title }
@@ -132,10 +135,10 @@ export class Browser {
     try {
       if (scriptSource) redirectURL(address, scriptSource)
       if (address.startsWith('luma://')) {
-        next = await loadArticle(address, this.width)
+        next = await loadArticle(address, this.width, this.#engine)
       } else {
         this.status = '正在打开 ' + new URL(address).host + '…'
-        next = await openURL(address, this.width, this.height - barHeight, request.signal, this.#agentMode)
+        next = await this.#engine.openURL(address, this.width, this.height - barHeight, request.signal, this.#agentMode)
         const finalURL = new URL(next.address ?? address)
         if (!finalURL.hash) finalURL.hash = new URL(address).hash
         address = finalURL.href
@@ -150,7 +153,7 @@ export class Browser {
       }
       redirect = error.target
       if (scriptSource) address = scriptSource
-      next = await redirectNotice(redirect, this.width)
+      next = await redirectNotice(redirect, this.width, this.#engine)
     }
     if (request.signal.aborted) {
       next.close()

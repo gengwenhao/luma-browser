@@ -169,3 +169,29 @@ test('details toggles move following elements and hide closed links from hit tes
   click(page, 'toggle')
   assert.equal(box(page, 'end').y, y)
 })
+
+test('late styles keep specificity and source order across selector groups, media and edits', async t => {
+  const unrelated = Array.from({ length: 2300 }, (_, i) => `.item${i}{width:1px}`).join('')
+  const page = await openPage(`<style>
+    #search { height: 48px } .last { width: 40px }
+    ${unrelated}
+    .first { width: 240px; height: 20px }
+    form > .first.last { background: #336699 }
+    [data-field] { width: 260px }
+    @media(max-width:600px) { textarea.first { width: 180px } }
+    .changed { width: 125px }
+    </style>
+    <form><textarea id="search" data-field class="first last"></textarea></form>
+    <button id="modify">Change</button>
+    <script>document.querySelector('button').onclick = () => {
+      document.querySelector('textarea').className = 'changed'
+    }</script>`, 800)
+  t.after(page.close)
+  assert.equal(box(page, 'search').height, 48)
+  assert.equal(box(page, 'search').width, 260)
+  assert.equal(box(page, 'search').background, '#336699')
+  page.resize(540)
+  assert.equal(box(page, 'search').width, 180)
+  click(page, 'modify')
+  assert.equal(box(page, 'search').width, 125)
+})

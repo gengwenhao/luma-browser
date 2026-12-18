@@ -2,7 +2,8 @@ import postcss, { type ChildNode } from 'postcss'
 import { selector, type Element } from '../dom/index.ts'
 
 export type Props = Record<string, string>
-type Rule = { matches: (node: Element) => boolean; priority: number; values: Props; queries: string[] }
+const maxRules = 8192
+type Rule = { order: number; matches: (node: Element) => boolean; priority: number; values: Props; queries: string[] }
 const inherited = ['font-size', 'font-weight', 'color', 'line-height', 'letter-spacing', 'text-align', 'white-space', 'visibility', 'pointer-events', 'fill']
 
 // Spaces inside a function such as clamp(16px, 2vw, 32px) do not separate shorthand values.
@@ -93,12 +94,13 @@ function resolve(raw: string, props: Props, width: number, height: number, em: n
 }
 
 export function styleSheet(sources: string[], defaults = '') {
-  const rules: Rule[] = []
+  const rules = new Map<string, Rule[]>()
+  let order = 0
   const inline = new Map<string, [Props, Props]>()
   const queries = new Set<string>()
   function addRules(nodes: ChildNode[], base: number, conditions: string[] = []) {
     for (const rule of nodes) {
-      if (rules.length >= 2048 || conditions.length > 8) return
+      if (order >= maxRules || conditions.length > 8) return
       if (rule.type === 'atrule' && rule.name === 'media' && rule.nodes) {
         queries.add(rule.params)
         addRules(rule.nodes, base, [...conditions, rule.params])
@@ -108,18 +110,30 @@ export function styleSheet(sources: string[], defaults = '') {
         const values = declarations(rule.nodes, important)
         if (!Object.keys(values).length) continue
         for (const name of rule.selectors) {
-          if (rules.length >= 2048) break
+          if (order >= maxRules) break
           const match = selector(name)
           if (!match) continue
           const priority = base + (important ? 10_000_000 : 0) + match.priority
-          rules.push({ matches: match.matches, priority, values, queries: conditions })
+          const group = rules.get(match.key) ?? []
+          group.push({ order: order++, matches: match.matches, priority, values, queries: conditions })
+          rules.set(match.key, group)
         }
       }
     }
   }
   addRules(parse(defaults), -1_000_000)
   for (const source of sources) addRules(parse(source), 0)
-  rules.sort((a, b) => a.priority - b.priority)
+
+  function matchRules(node: Element) {
+    const keys = new Set(['*', node.tag])
+    if (node.attrs.id) keys.add('#' + node.attrs.id)
+    for (const name of node.attrs.class?.split(/\s+/) ?? []) keys.add('.' + name)
+    const result: Rule[] = []
+    for (const key of keys) {
+      for (const rule of rules.get(key) ?? []) if (rule.matches(node)) result.push(rule)
+    }
+    return result.sort((a, b) => a.priority - b.priority || a.order - b.order)
+  }
 
   let revision = -1
   let matched = new WeakMap<Element, Rule[]>()
@@ -148,7 +162,7 @@ export function styleSheet(sources: string[], defaults = '') {
       const important: Props[] = []
       let candidates = matched.get(node)
       if (!candidates) {
-        candidates = rules.filter(rule => rule.matches(node))
+        candidates = matchRules(node)
         matched.set(node, candidates)
       }
       for (const rule of candidates) {

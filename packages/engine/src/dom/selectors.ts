@@ -35,11 +35,17 @@ export function selector(source: string) {
   const groups = source.trim().replace(/\s*>\s*/g, '>').split(/(>|\s+)/)
   if (groups.length > 15) return
   let priority = 0
+  let key = '*'
   const parts: { tests: Matcher[]; direct: boolean }[] = []
   for (let i = 0; i < groups.length; i += 2) {
     const part = groups[i]!
     const tokens = part.match(/:not\([^()]+\)|:[\w-]+|\[[^\]]+\]|\*|[.#]?[\w-]+/g)
     if (!tokens || tokens.join('') !== part) return
+    // Index a rule by a required token in the rightmost compound only.
+    if (i === groups.length - 1) {
+      key = tokens.find(t => t.startsWith('#')) ?? tokens.find(t => t.startsWith('.'))
+        ?? tokens.find(t => /^[\w-]+$/.test(t))?.toLowerCase() ?? '*'
+    }
     const tests: Matcher[] = []
     for (const token of tokens) {
       const test = simple(token)
@@ -64,5 +70,5 @@ export function selector(source: string) {
     }
     return match(node, parts.length - 1)
   }
-  return { priority, matches }
+  return { key, priority, matches }
 }

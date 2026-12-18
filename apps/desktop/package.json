@@ -1,7 +1,19 @@
 {
   "name": "@luma/desktop",
+  "version": "0.1.1",
+  "description": "Native SDL window, navigation and keyboard input for Luma Browser.",
   "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gengwenhao/luma-browser.git",
+    "directory": "apps/desktop"
+  },
+  "homepage": "https://github.com/gengwenhao/luma-browser/tree/main/apps/desktop",
+  "bugs": {
+    "url": "https://github.com/gengwenhao/luma-browser/issues"
+  },
   "dependencies": {
     "@kmamal/sdl": "0.11.13",
     "@luma/engine": "workspace:*",

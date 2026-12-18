@@ -62,6 +62,7 @@ node --test tests/modules.test.ts
 | `pnpm render www.baidu.com` | 访问网址，将首帧导出为 `out/page.png` |
 | `pnpm render` | 无窗口导出 `out/coast.png` 和 `out/expanded.png` |
 | `pnpm check` | 类型检查和自动化测试，网络测试使用临时 HTTP 服务 |
+| `pnpm e2e` | 用本地测试页验证桌面窗口、重排、输入和导航，需要图形会话 |
 | `pnpm dev` | 监听 TypeScript 模块变化并重启窗口 |
 
 ## 延伸阅读

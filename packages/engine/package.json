@@ -1,7 +1,19 @@
 {
   "name": "@luma/engine",
+  "version": "0.1.1",
+  "description": "Luma's page engine with DOM, QuickJS, Taffy layout and Skia painting.",
   "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gengwenhao/luma-browser.git",
+    "directory": "packages/engine"
+  },
+  "homepage": "https://github.com/gengwenhao/luma-browser/tree/main/packages/engine",
+  "bugs": {
+    "url": "https://github.com/gengwenhao/luma-browser/issues"
+  },
   "exports": "./src/index.ts",
   "dependencies": {
     "@fontsource-variable/noto-sans-sc": "5.3.2",

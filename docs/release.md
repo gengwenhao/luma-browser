@@ -10,7 +10,18 @@
 
 ## 维护者命令
 
-安装 [uv](https://docs.astral.sh/uv/)、[GitHub CLI](https://cli.github.com/) 和 Claude Code。用仓库所有者的 GitHub 账号登录，配置 Gitee SSH 身份。发布 Gitee 附件时，由凭据管理器向当前进程提供 `GITEE_TOKEN`。不要把凭据写进仓库。
+安装 [uv](https://docs.astral.sh/uv/)、[GitHub CLI](https://cli.github.com/) 和 Claude Code。用仓库所有者的 GitHub 账号登录，配置 Gitee SSH 身份。
+
+上传 Gitee 发行附件另需[仓库级私人令牌](https://gitee.com/profile/personal_access_tokens)。只选择 `gengwenhao/luma-browser`，保留 `projects` 和 Gitee 必选的 `user_info`。发布脚本优先使用进程中的 `GITEE_TOKEN`，未设置时在 macOS 钥匙串查找服务 `io.github.gengwenhao.luma-browser.gitee`、账户 `gengwenhao`。其他平台可由凭据管理器按需注入环境变量。
+
+在 Mac 上首次保存或轮换凭据时，可在本机终端运行以下命令，等系统提示后再输入令牌。请勿将令牌写入命令行或仓库。
+
+```sh
+security add-generic-password -U -s io.github.gengwenhao.luma-browser.gitee -a gengwenhao -w
+pnpm release check-gitee
+```
+
+`check-gitee` 只核对 Gitee 登录账户，不修改发行版。同步源码、回下载验证及仅发布 GitHub 附件时均不读取 Gitee 钥匙串条目。
 
 | 命令 | 作用 |
 | --- | --- |

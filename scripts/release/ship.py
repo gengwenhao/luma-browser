@@ -19,7 +19,7 @@ import requests
 
 sys.dont_write_bytecode = True
 from assets import collect, github_files, package_names, verify
-from hosting import Hosting, build, check_release, mirror, publish_github
+from hosting import Hosting, build, check_release, gitee_credential, mirror, publish_github
 from source import MAIN, PROJECT, REMOTES, check_remotes, git, head, preflight, refs, require, sync
 
 MANIFESTS = [Path(p) for p in ('package.json', 'apps/desktop/package.json', 'packages/engine/package.json')]
@@ -81,12 +81,17 @@ def test_release():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    actions = ['plan', 'test', 'version', 'sync', 'publish', 'verify']
+    actions = ['plan', 'test', 'version', 'sync', 'publish', 'verify', 'check-gitee']
     parser.add_argument('action', nargs='?', choices=actions, default='plan')
     parser.add_argument('value', nargs='?', help='version X.Y.Z or verify vX.Y.Z')
     parser.add_argument('--github-only', action='store_true', help='Skip Gitee release assets, still sync both repos.')
     args = parser.parse_args()
+    gitee_token = os.environ.pop('GITEE_TOKEN', None)
     require(not args.value or args.action in ('version', 'verify'), 'Unexpected argument')
+    if args.action == 'check-gitee':
+        Hosting.check_gitee(gitee_credential(gitee_token))
+        print('Verified Gitee account for', PROJECT)
+        return
     if args.action == 'test':
         test_release()
         return
@@ -102,7 +107,6 @@ def main():
         print('Existing tag. Use verify or increase the version.' if git('tag', '-l', tag) else 'New local tag.')
         return
 
-    gitee_token = os.environ.pop('GITEE_TOKEN', None)
     if sys.platform == 'darwin' and 'https_proxy' not in os.environ:
         proxy = getproxies().get('https')
         if proxy:
@@ -112,12 +116,13 @@ def main():
     publish = args.action == 'publish'
     if publish and git('tag', '-l', tag):
         require(git('rev-parse', tag + '^{}') == commit, 'Version is already tagged on a different commit.')
-    api = Hosting(gitee_token)
+    api = Hosting()
     folder = Path('out/release') / tag
     if args.action != 'verify':
         preflight(api)
         if publish and not args.github_only:
-            api.check_gitee()
+            api.gitee_token = gitee_credential(gitee_token)
+            api.check_gitee(api.gitee_token)
         qa(commit)
         if publish and not git('tag', '-l', tag):
             for remote in REMOTES:

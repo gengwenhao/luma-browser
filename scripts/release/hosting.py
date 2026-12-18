@@ -1,12 +1,30 @@
 """Authenticated requests stay on their respective hosts. Public downloads have no credentials."""
 
 import subprocess
+import sys
 import time
 
 import requests
 
 from assets import github_files, sha
 from source import OWNER, PROJECT, require
+
+
+GITEE_SERVICE = 'io.github.' + PROJECT.replace('/', '.') + '.gitee'
+
+
+def gitee_credential(override=None):
+    """Resolve the release credential only when an authenticated Gitee action needs it."""
+    if override:
+        return override
+    if sys.platform == 'darwin':
+        result = subprocess.run(
+            ['/usr/bin/security', 'find-generic-password', '-s', GITEE_SERVICE, '-a', OWNER, '-w'],
+            capture_output=True, timeout=60)
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip().decode('utf-8')
+        require(result.returncode == 44, 'Cannot read the Luma Gitee credential from Keychain.')
+    raise RuntimeError('Set GITEE_TOKEN or configure the Luma Gitee credential in macOS Keychain.')
 
 
 class Hosting:
@@ -36,10 +54,11 @@ class Hosting:
             kwargs['data'] = {**kwargs['data'], 'access_token': self.gitee_token}
         return self.request('https://gitee.com/api/v5/repos/' + PROJECT + path, **kwargs)
 
-    def check_gitee(self):
-        require(self.gitee_token, 'Set GITEE_TOKEN for the mirror or choose --github-only.')
-        user = self.request('https://gitee.com/api/v5/user',
-                            headers={'Authorization': 'Bearer ' + self.gitee_token})
+    @classmethod
+    def check_gitee(cls, token):
+        require(token and token.isascii() and token.isprintable(), 'Check GITEE_TOKEN format.')
+        user = cls.request('https://gitee.com/api/v5/user',
+                           headers={'Authorization': 'Bearer ' + token})
         require(user['login'] == OWNER, 'Check the Gitee API account.')
 
     def upload(self, release_id, path):

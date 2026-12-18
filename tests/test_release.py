@@ -135,6 +135,51 @@ class ReleaseTests(unittest.TestCase):
                 api.gitee('/releases', method='POST', data={})
             request.assert_not_called()
 
+    def test_configured_gitee_environment_skips_keychain(self):
+        with patch('hosting.subprocess.run') as read:
+            self.assertEqual(hosting.gitee_credential('from-environment'), 'from-environment')
+            read.assert_not_called()
+
+    def test_release_uses_only_the_luma_keychain_entry(self):
+        with patch('hosting.sys.platform', 'darwin'), patch('hosting.subprocess.run') as read:
+            read.return_value = Mock(returncode=0, stdout=b'from-keychain\n')
+            self.assertEqual(hosting.gitee_credential(), 'from-keychain')
+            self.assertEqual(read.call_args.args[0], [
+                '/usr/bin/security', 'find-generic-password', '-s',
+                'io.github.gengwenhao.luma-browser.gitee', '-a', source.OWNER, '-w'])
+            self.assertTrue(read.call_args.kwargs['capture_output'])
+            read.return_value = Mock(returncode=44, stdout=b'')
+            with self.assertRaisesRegex(RuntimeError, 'GITEE_TOKEN'):
+                hosting.gitee_credential()
+            read.return_value = Mock(returncode=1, stdout=b'not-a-result')
+            with self.assertRaisesRegex(RuntimeError, 'Cannot read'):
+                hosting.gitee_credential()
+
+    def test_other_platforms_never_invoke_macos_security(self):
+        with patch('hosting.sys.platform', 'win32'), patch('hosting.subprocess.run') as read:
+            with self.assertRaisesRegex(RuntimeError, 'GITEE_TOKEN'):
+                hosting.gitee_credential()
+            read.assert_not_called()
+
+    def test_gitee_auth_check_is_read_only_and_rejects_wrong_owner(self):
+        with patch('hosting.Hosting.request', return_value={'login': source.OWNER}) as get:
+            hosting.Hosting.check_gitee('example')
+            get.assert_called_once_with('https://gitee.com/api/v5/user',
+                                        headers={'Authorization': 'Bearer example'})
+            get.return_value = {'login': 'other-account'}
+            with self.assertRaisesRegex(RuntimeError, 'Gitee API account'):
+                hosting.Hosting.check_gitee('example')
+
+    def test_sync_and_github_only_publish_skip_gitee_keychain(self):
+        for argv in (['ship', 'sync'], ['ship', 'publish', '--github-only']):
+            with patch('ship.sys.argv', argv), patch('ship.check_remotes'), patch('ship.version', return_value=TAG), \
+                 patch('ship.git', return_value=''), patch('ship.head', return_value=COMMIT), \
+                 patch('ship.Hosting'), patch('ship.preflight'), patch('ship.gitee_credential') as read, \
+                 patch('ship.qa', side_effect=RuntimeError('stop before transfer')):
+                with self.assertRaisesRegex(RuntimeError, 'stop before transfer'):
+                    ship.main()
+                read.assert_not_called()
+
     def test_gitee_resume_posts_only_missing_attachment(self):
         api = Mock()
         files = self.artifacts(api)

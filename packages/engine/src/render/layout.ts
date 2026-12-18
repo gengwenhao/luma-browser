@@ -7,20 +7,10 @@ import { px, type Props, type styleSheet } from './style.ts'
 import type { MeasureText } from './text.ts'
 import { paragraph, typography, type Run } from './inline.ts'
 import { border, boxStyle, sides } from './taffy.ts'
+import type { Box, Clip, Drawing, Frame, Rect } from './frame.ts'
 
 await loadTaffy()
 
-export type Rect = { x: number; y: number; width: number; height: number }
-type Clip = Rect & { radius: number; clip?: Clip; opacity?: number }
-export type Box = Clip & {
-  node: Element; background?: string; image?: Image; content?: Rect; field?: boolean; color?: string
-  fieldStyle?: ReturnType<typeof typography>
-  shadow?: string; fill?: string; inert?: boolean
-  borders?: ReturnType<typeof border>[]
-}
-type Text = { text: string; x: number; y: number; font: string; color: string; spacing: string; clip?: Clip; opacity?: number }
-export type Drawing = Box | Text
-export type Images = ReadonlyMap<string, Image>
 type Measure = (width: number) => { width: number; height: number }
 type Branch = {
   id: bigint; children: Branch[]; node?: Element; css?: Props; image?: Image; measure?: ReturnType<typeof paragraph>
@@ -53,7 +43,7 @@ function imageSize(props: StylePropertyValues, node: Element, image?: Image) {
 }
 
 export function layout(body: Element, width: number, styles: ReturnType<ReturnType<typeof styleSheet>>,
-  images: Images, measureText: MeasureText, height = 0) {
+  images: ReadonlyMap<string, Image>, measureText: MeasureText, height = 0): Frame {
   const root = body.parent ? styles(body.parent, {}) : {}
   const tree = new TaffyTree()
   const drawings: Drawing[] = []
@@ -235,9 +225,4 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
   let extent = 0
   for (const box of boxes) if (!box.clip) extent = Math.max(extent, box.y + box.height)
   return { drawings, boxes, height: extent, targets, background: root['background-color'] ?? boxes[0]?.background }
-}
-
-export function contains(rect: Rect & { clip?: Clip }, x: number, y: number): boolean {
-  return x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height &&
-    (!rect.clip || contains(rect.clip, x, y))
 }

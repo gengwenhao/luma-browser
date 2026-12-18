@@ -1,9 +1,8 @@
-import { textOf, type Document } from '../dom/index.ts'
-import { decodeImages } from '../render/index.ts'
+import { textOf, type PageDocument } from '../dom/index.ts'
 import type { NetworkDocument } from '../network/index.ts'
 
 // Discover once. Requests can finish in any order, but the cascade and script order cannot.
-export async function collectResources(doc: Document, loader?: NetworkDocument) {
+export async function collectResources(doc: PageDocument, loader?: NetworkDocument) {
   const images = new Set<string>()
   const styles: Promise<string>[] = []
   const scripts: Promise<string>[] = []
@@ -32,5 +31,5 @@ export async function collectResources(doc: Document, loader?: NetworkDocument) 
   doc.styles.push(...css.filter(Boolean))
   doc.scripts.push(...js.filter(Boolean))
   loader?.signal.throwIfAborted()
-  return pictures && decodeImages(pictures)
+  return pictures
 }

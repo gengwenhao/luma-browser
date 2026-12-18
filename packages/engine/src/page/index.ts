@@ -1,5 +1,5 @@
-import { Document } from '../dom/index.ts'
-import { createRenderer, contains, type Frame, type Images } from '../render/index.ts'
+import { createDocument } from '../dom/index.ts'
+import { createRenderer, contains, type Frame, type ImageFiles } from '../render/index.ts'
 import { createRuntime } from '../runtime/index.ts'
 import { loadDocument, redirectURL, userAgents, webURL, type AgentMode, type NetworkDocument } from '../network/index.ts'
 import { collectResources } from './resources.ts'
@@ -20,15 +20,16 @@ export async function openURL(url: string, width: number, height: number, cancel
 }
 
 type Navigation = { address: string; replace: boolean }
-type Options = { height?: number; images?: Images; loader?: NetworkDocument; startedAt?: number }
+type Options = { height?: number; images?: ImageFiles; loader?: NetworkDocument; startedAt?: number }
 
 export async function openPage(html: string, width: number, options: Options = {}) {
   const { loader, images = new Map(), startedAt = performance.now() } = options
   let height = options.height ?? 0
-  const doc = new Document(html)
+  const doc = createDocument(html)
   const pictures = await collectResources(doc, loader)
   loader?.signal.throwIfAborted()
-  const render = createRenderer(doc, pictures ?? images, !!loader)
+  const render = await createRenderer(doc, pictures ?? images, !!loader)
+  loader?.signal.throwIfAborted()
   const errors: string[] = []
   const timers = new Map<number, ReturnType<typeof setTimeout>>()
   let frame: Frame

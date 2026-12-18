@@ -51,7 +51,7 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 - **文档与样式。** 用 [parse5](https://parse5.js.org/) 读 HTML，转换成内核节点。用 [PostCSS](https://postcss.org/api/) 读 CSS 规则，自己处理选择器匹配、优先级、继承和默认值。支持标签、类名、ID、复合选择器、子元素和后代关系。
 - **布局与绘制。** [Taffy](https://github.com/DioxusLabs/taffy) 负责块级、Flexbox 和 Grid 的盒子尺寸和位置。[taffy-layout](https://github.com/ByteLandTechnology/taffy-layout) 提供 WebAssembly 绑定。Luma 测量文字、计算换行、生成绘制指令与命中区域，再交给 Skia 绘制。
 - **脚本与宿主。** [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) 在 WebAssembly 中运行 QuickJS。Node 的 V8 运行宿主代码，QuickJS 执行页面脚本。宿主注册 Web API、执行 Promise 任务并释放对象。
-- **资源。** [网络模块](../packages/engine/src/network/index.ts) 使用 [Node.js fetch](https://nodejs.org/api/globals.html#fetch) 请求主文档、样式、脚本和图片。网络权限留在加载器中，尚未向网页脚本提供 `fetch`。
+- **资源。** [网络模块](../packages/engine/src/network/fetch.ts) 使用 [Node.js fetch](https://nodejs.org/api/globals.html#fetch) 请求主文档、样式、脚本和图片。网络权限留在加载器中，尚未向网页脚本提供 `fetch`。
 
 ### 打开网页、点击按钮和调整窗口
 
@@ -63,7 +63,7 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 
 ### 从网址到第一帧
 
-1. [主文档请求](../packages/engine/src/network/index.ts) 处理 HTTP 跳转和字符集，使用最终网址解析相对路径。[浏览器标识](../packages/engine/src/network/identity.ts) 由窗口启动参数选择。主文档、重定向和子资源请求使用同一个 User-Agent，页面将同一字符串传给 QuickJS 的 `navigator.userAgent`。
+1. [主文档请求](../packages/engine/src/network/fetch.ts) 处理 HTTP 跳转和字符集，使用最终网址解析相对路径。[浏览器标识](../packages/engine/src/network/identity.ts) 由窗口启动参数选择。主文档、重定向和子资源请求使用同一个 User-Agent，页面将同一字符串传给 QuickJS 的 `navigator.userAgent`。
 2. [资源收集](../packages/engine/src/page/resources.ts) 从文档树查找 `link`、`style`、`script`、`img` 和 `video` 的封面。请求并发发出，样式表按原顺序参与级联。同源外部脚本带 `defer` 时放在普通脚本之后。解析和资源收集完成后才执行脚本，暂未模拟流式解析和 `async` 的执行时机。
 3. [页面调度](../packages/engine/src/page/index.ts) 在脚本执行后处理 Promise 任务，派发 `DOMContentLoaded` 和 `load`，再按当前文档生成第一帧。网络页面与内置文章各有默认样式，作者样式具有更高优先级。
 
@@ -89,7 +89,7 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 
 Node.js 接收窗口事件与计时器回调，QuickJS 执行脚本和 Promise 任务。Luma 负责决定何时派发事件、检查文档版本和提交画面。当前还没有独立的浏览器任务队列，只覆盖 [HTML 事件循环](https://html.spec.whatwg.org/multipage/webappapis.html#event-loops) 的部分行为。
 
-[事件顺序测试](../tests/engine.test.ts) 中，点击按钮先注册零延时定时器，再注册 Promise 回调。第一次 [`dispatch()`](../packages/engine/src/page/index.ts) 调用 QuickJS 执行点击处理函数。[运行时](../packages/engine/src/runtime/index.ts) 在返回前调用 `executePendingJobs()`，所以 `commit()` 读到的是 `click promise`。定时器随后从 Node.js 再次进入 `dispatch()`，按钮变为 `click promise timer`。这两次布局可能共用一次窗口刷新。
+[事件顺序测试](../tests/engine.test.ts) 中，点击按钮先注册零延时定时器，再注册 Promise 回调。第一次 [`dispatch()`](../packages/engine/src/page/index.ts) 调用 QuickJS 执行点击处理函数。[运行时](../packages/engine/src/runtime/quickjs.ts) 在返回前调用 `executePendingJobs()`，所以 `commit()` 读到的是 `click promise`。定时器随后从 Node.js 再次进入 `dispatch()`，按钮变为 `click promise timer`。这两次布局可能共用一次窗口刷新。
 
 [窗口刷新调度](../apps/desktop/src/frames.ts) 在连续缩放时按帧读取最新尺寸。原生窗口持续派发尺寸事件时可以直接绘制，停止拖动后补上最后一次变化。每个页面缓存字宽，滚动时只绘制视口附近的内容。
 

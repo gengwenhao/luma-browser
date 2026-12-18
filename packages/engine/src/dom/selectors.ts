@@ -1,4 +1,4 @@
-import type { Element } from './index.ts'
+import type { Element } from './element.ts'
 
 type Matcher = (node: Element) => boolean
 

@@ -77,7 +77,7 @@ node --test tests/modules.test.ts
 
 使用带有许可证文件的官方 Node.js 发行版。macOS 需要 Xcode Command Line Tools。Windows x64 需要 .NET Framework 4 的 C# 编译器和系统的 `tar.exe`。打包会启动隐藏窗口，请在图形会话中运行。
 
-[桌面构建流程](.github/workflows/desktop.yml)由维护者手动启动，在三个独立系统上执行测试和打包。工作区的 `private: true` 用来防止向 npm 发布。源码按 MIT 许可公开，桌面包通过 GitHub Releases 分发。
+[桌面构建流程](.github/workflows/desktop.yml)在三个独立系统上执行测试和打包。工作区的 `private: true` 用来防止向 npm 发布。源码按 MIT 许可公开，桌面包通过 [GitHub](https://github.com/gengwenhao/luma-browser/releases) 和 [Gitee](https://gitee.com/gengwenhao/luma-browser/releases) 分发。维护者可用 `pnpm release` 预览[发布步骤](docs/release.md)。
 
 ## 延伸阅读
 

@@ -28,7 +28,8 @@
     "smoke": "node scripts/smoke.mjs",
     "qa": "node scripts/qa.mjs",
     "qa:cc": "node scripts/qa-cc.mjs",
-    "package": "node scripts/package.mjs"
+    "package": "node scripts/package.mjs",
+    "release": "uv run --script scripts/release/ship.py"
   },
   "devDependencies": {
     "@luma/engine": "workspace:*",

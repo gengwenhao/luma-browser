@@ -42,11 +42,17 @@ function picture(data: Buffer, mime: string) {
 
 async function loadPictures(sources: string[], base: URL, signal: AbortSignal, userAgent: string) {
   const images = new Map<string, Buffer>()
+  const eligible = new Map<string, URL>()
+  for (const src of sources) {
+    let url: URL
+    try { url = webURL(src, base.href) } catch { continue }
+    if (url.origin !== base.origin) continue
+    eligible.set(src, url)
+    if (eligible.size === 8) break
+  }
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(9000)])
-  await Promise.all(sources.slice(0, 8).map(async src => {
+  await Promise.all([...eligible].map(async ([src, url]) => {
     try {
-      const url = webURL(src, base.href)
-      if (url.origin !== base.origin) return
       const response = await request(userAgent, url, deadline, 'image/png,image/webp,image/jpeg,image/svg+xml')
       const mime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
       if (!response.ok || !mime?.startsWith('image/')) {

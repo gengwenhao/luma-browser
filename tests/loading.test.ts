@@ -208,3 +208,26 @@ test('image loading checks the type, size and origin and displays a WebP poster'
   const images = page.frame.boxes.filter(box => box.image)
   assert.deepEqual(images.map(box => [box.node.tag, box.width, box.height]), [['video', 160, 80], ['img', 24, 24]])
 })
+
+test('only eligible image requests count toward the per-page limit', async t => {
+  const paths: string[] = []
+  const server = createServer((req, res) => {
+    if (req.url === '/') {
+      const others = Array.from({ length: 9 }, (_, i) => `<img src="https://other.invalid/${i}">`).join('')
+      const local = Array.from({ length: 9 }, (_, i) => `<img src="/${i}">`).join('')
+      res.writeHead(200, { 'Content-Type': 'text/html' }).end(others + '<img src="http://[">' + local)
+    } else {
+      paths.push(req.url!)
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end('<svg width="20" height="10"><rect width="1" height="1"/></svg>')
+    }
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.close(); server.closeAllConnections() })
+  const addr = server.address()
+  assert.ok(addr && typeof addr === 'object')
+  const page = await openURL('http://127.0.0.1:' + addr.port, 600, 480, new AbortController().signal)
+  t.after(page.close)
+  assert.deepEqual(paths.sort(), ['/0', '/1', '/2', '/3', '/4', '/5', '/6', '/7'])
+  assert.equal(page.frame.boxes.filter(box => box.image).length, 8)
+})

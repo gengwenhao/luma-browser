@@ -20,7 +20,7 @@
 
 [painting.rs](https://github.com/mbrubeck/robinson/blob/0c700704f962b8f32bca8ebcd8e74d7561591b15/src/painting.rs#L11-L45) 先遍历布局盒，生成按顺序排列的绘制指令，再由画布执行。这里的指令只有纯色矩形，背景和边框都能用它表达。
 
-Luma 的[布局模块](../packages/render/src/layout.ts)还会生成绘制文字的指令。先核对下一段的布局坐标，再核对指令坐标，最后看实际画面。这样可以分别定位换行、绘制顺序和画布缩放问题。
+Luma 的[布局模块](../packages/engine/src/render/layout.ts)还会生成绘制文字的指令。先核对下一段的布局坐标，再核对指令坐标，最后看实际画面。这样可以分别定位换行、绘制顺序和画布缩放问题。
 
 ## 3. JS 怎样改到页面上的节点
 
@@ -35,7 +35,7 @@ Luma 的[布局模块](../packages/render/src/layout.ts)还会生成绘制文字
 | [第 9 章](https://github.com/browserengineering/book/blob/43a7f63806a3ba48ceb9521a47bff93ed74748a6/src/lab9.py#L80-L87) | 每次写入 `innerHTML` 都调用 `render()` | 可能重复计算布局 |
 | [第 12 章](https://github.com/browserengineering/book/blob/43a7f63806a3ba48ceb9521a47bff93ed74748a6/src/lab12.py#L128-L148) | 写入后标记页面需要更新 | 同一帧之前的修改可以合并 |
 
-继续看[第 12 章的帧调度](https://github.com/browserengineering/book/blob/43a7f63806a3ba48ceb9521a47bff93ed74748a6/src/lab12.py#L258-L296)。页面先处理帧回调，再按标记决定是否重新计算样式、布局和绘制指令。Luma 的[页面调度](../packages/page/src/index.ts)用文档修订号合并同一次点击中的多次 `textContent` 写入。
+继续看[第 12 章的帧调度](https://github.com/browserengineering/book/blob/43a7f63806a3ba48ceb9521a47bff93ed74748a6/src/lab12.py#L258-L296)。页面先处理帧回调，再按标记决定是否重新计算样式、布局和绘制指令。Luma 的[页面调度](../packages/engine/src/page/index.ts)用文档修订号合并同一次点击中的多次 `textContent` 写入。
 
 ## 4. 换一个 JS 引擎，哪些部分需要重写
 

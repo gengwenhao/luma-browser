@@ -1,4 +1,4 @@
-import { openPage } from '@luma/page'
+import { openPage } from '@luma/engine'
 
 // This document has no network loader or page scripts. Keep the target URL in the controller.
 export function redirectNotice(target: URL, width: number) {

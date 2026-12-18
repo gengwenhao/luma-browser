@@ -1,5 +1,5 @@
 import type { Image } from '@napi-rs/canvas'
-import { control, type Element } from '@luma/dom'
+import { control, type Element } from '../dom/index.ts'
 import {
   Display, FlexDirection, FlexWrap, JustifyContent, loadTaffy, Style, TaffyTree, type StylePropertyValues,
 } from 'taffy-layout'

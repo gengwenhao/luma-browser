@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { Browser } from '../apps/desktop/src/browser.ts'
 import { barHeight } from '../apps/desktop/src/toolbar.ts'
-import { typedURL } from '@luma/network'
+import { typedURL } from '@luma/engine'
 import { home } from '../apps/desktop/src/library.ts'
 
 async function fixture(t: TestContext) {

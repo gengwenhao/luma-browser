@@ -29,20 +29,20 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 
 [SDL 绑定的示例](https://github.com/kmamal/node-sdl/blob/v0.11.13/README.md#L54-L74) 直接接收 Node.js 绘图库生成的 RGBA 像素。这里的 [@napi-rs/canvas](https://github.com/Brooooooklyn/canvas) 通过 Skia 提供文本测量和绘图能力，无需浏览器中的 Canvas 元素。全帧传输便于核对结果，代价是每次更新都要处理整张图。以 1600 × 1200 的实际像素为例，一份 RGBA 缓冲区约占 7.3 MiB，尚未计入额外复制。
 
-### 一个应用与五个包
+### 桌面应用与浏览器内核
 
-仓库使用 [pnpm workspace](https://pnpm.io/workspaces)。先按职责分包，包内用普通 TypeScript 文件组织算法。桌面应用负责装配依赖，五个包可以脱离窗口测试。
+仓库使用 [pnpm workspace](https://pnpm.io/workspaces)。桌面应用通过 [@luma/engine](../packages/engine/src/index.ts) 打开页面。内核的五个模块可以脱离窗口测试，跨模块调用统一经过各自的 `index.ts`。
 
 | 位置 | 拥有的数据与职责 | 对外结果 |
 | --- | --- | --- |
 | `apps/desktop` | SDL 窗口、地址栏和导航历史 | 转发输入，合成页面和工具栏 |
-| `packages/network` | 请求、重定向、解码、取消和资源范围 | HTML 文本、最终地址和资源加载方法 |
-| `packages/page` | 当前文档、脚本执行顺序、上一帧结果 | 点击命中测试，决定是否生成新帧 |
-| `packages/dom` | 当前文档的节点、文本、属性和修订号 | 查询和同步修改节点，通知页面发生变化 |
-| `packages/runtime` | JS 上下文、节点包装对象、事件监听器 | 安装 Web API，执行脚本和监听器 |
-| `packages/render` | 样式、布局盒、文本行、绘制指令 | 输出像素与可点击区域，按坐标找到节点 |
+| `packages/engine/src/network` | 请求、重定向、解码、取消和资源范围 | HTML 文本、最终地址和资源加载方法 |
+| `packages/engine/src/page` | 当前文档、脚本执行顺序、上一帧结果 | 点击命中测试，决定是否生成新帧 |
+| `packages/engine/src/dom` | 当前文档的节点、文本、属性和修订号 | 查询和同步修改节点，通知页面发生变化 |
+| `packages/engine/src/runtime` | JS 上下文、节点包装对象、事件监听器 | 安装 Web API，执行脚本和监听器 |
+| `packages/engine/src/render` | 样式、布局盒、文本行、绘制指令 | 输出像素与可点击区域，按坐标找到节点 |
 
-`page` 组合其余四个包。`runtime` 与 `render` 共享一份宿主 DOM，彼此不直接调用。窗口层无需了解 HTML 标签，DOM 层无需了解 QuickJS 或 SDL。
+`page` 组合其余四个模块。`runtime` 与 `render` 共享一份宿主 DOM，彼此不直接调用。窗口层无需了解 HTML 标签，DOM 层无需了解 QuickJS 或 SDL。
 
 教学内核运行在 Node.js 进程中，长时间运行的脚本会阻塞窗口。QuickJS 限制单次运行时长和微任务数量。有脚本的文档各自拥有独立的 QuickJS 上下文。
 
@@ -51,7 +51,7 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 - **文档与样式。** 用 [parse5](https://parse5.js.org/) 读 HTML，转换成内核节点。用 [PostCSS](https://postcss.org/api/) 读 CSS 规则，自己处理选择器匹配、优先级、继承和默认值。支持标签、类名、ID、复合选择器、子元素和后代关系。
 - **布局与绘制。** [Taffy](https://github.com/DioxusLabs/taffy) 负责块级、Flexbox 和 Grid 的盒子尺寸和位置。[taffy-layout](https://github.com/ByteLandTechnology/taffy-layout) 提供 WebAssembly 绑定。Luma 测量文字、计算换行、生成绘制指令与命中区域，再交给 Skia 绘制。
 - **脚本与宿主。** [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) 在 WebAssembly 中运行 QuickJS。Node 的 V8 运行宿主代码，QuickJS 执行页面脚本。宿主注册 Web API、执行 Promise 任务并释放对象。
-- **资源。** [网络包](../packages/network/src/index.ts) 使用 [Node.js fetch](https://nodejs.org/api/globals.html#fetch) 请求主文档、样式、脚本和图片。网络权限留在加载器中，尚未向网页脚本提供 `fetch`。
+- **资源。** [网络模块](../packages/engine/src/network/index.ts) 使用 [Node.js fetch](https://nodejs.org/api/globals.html#fetch) 请求主文档、样式、脚本和图片。网络权限留在加载器中，尚未向网页脚本提供 `fetch`。
 
 ### 打开网页、点击按钮和调整窗口
 
@@ -63,17 +63,17 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 
 ### 从网址到第一帧
 
-1. [主文档请求](../packages/network/src/index.ts) 处理 HTTP 跳转和字符集，使用最终网址解析相对路径。[浏览器标识](../packages/network/src/identity.ts) 由窗口启动参数选择。主文档、重定向和子资源请求使用同一个 User-Agent，页面将同一字符串传给 QuickJS 的 `navigator.userAgent`。
-2. [资源收集](../packages/page/src/resources.ts) 从文档树查找 `link`、`style`、`script`、`img` 和 `video` 的封面。请求并发发出，样式表按原顺序参与级联。同源外部脚本带 `defer` 时放在普通脚本之后。解析和资源收集完成后才执行脚本，暂未模拟流式解析和 `async` 的执行时机。
-3. [页面调度](../packages/page/src/index.ts) 在脚本执行后处理 Promise 任务，派发 `DOMContentLoaded` 和 `load`，再按当前文档生成第一帧。网络页面与内置文章各有默认样式，作者样式具有更高优先级。
+1. [主文档请求](../packages/engine/src/network/index.ts) 处理 HTTP 跳转和字符集，使用最终网址解析相对路径。[浏览器标识](../packages/engine/src/network/identity.ts) 由窗口启动参数选择。主文档、重定向和子资源请求使用同一个 User-Agent，页面将同一字符串传给 QuickJS 的 `navigator.userAgent`。
+2. [资源收集](../packages/engine/src/page/resources.ts) 从文档树查找 `link`、`style`、`script`、`img` 和 `video` 的封面。请求并发发出，样式表按原顺序参与级联。同源外部脚本带 `defer` 时放在普通脚本之后。解析和资源收集完成后才执行脚本，暂未模拟流式解析和 `async` 的执行时机。
+3. [页面调度](../packages/engine/src/page/index.ts) 在脚本执行后处理 Promise 任务，派发 `DOMContentLoaded` 和 `load`，再按当前文档生成第一帧。网络页面与内置文章各有默认样式，作者样式具有更高优先级。
 
 ### 样式与布局的边界
 
 [响应式布局测试](../tests/layout.test.ts) 中，窗口宽 1000 px 时，内容区为窗口宽度的 80%。按 40% 和 60% 分栏，得到 320 px 和 480 px 两列。缩到 600 px 时，媒体查询将内容区改为窗口宽度的 90%，两列合并成宽 540 px 的单栏。
 
-1. [样式计算](../packages/render/src/style.ts) 解析样式表，匹配选择器，处理变量继承、媒体查询和视口单位。窗口缩放时复用规则与匹配结果，文档改变后重新匹配。
-2. [样式转换](../packages/render/src/taffy.ts) 将支持的属性映射成 Taffy 的节点参数。百分比留给布局阶段根据容器宽度计算。
-3. [布局](../packages/render/src/layout.ts) 为可见元素建立布局树。Taffy 询问文字在给定宽度下所需的空间，[行内排版](../packages/render/src/inline.ts) 根据字体、字距和换行点返回宽高。文字分行后，父容器的实际高度才确定。
+1. [样式计算](../packages/engine/src/render/style.ts) 解析样式表，匹配选择器，处理变量继承、媒体查询和视口单位。窗口缩放时复用规则与匹配结果，文档改变后重新匹配。
+2. [样式转换](../packages/engine/src/render/taffy.ts) 将支持的属性映射成 Taffy 的节点参数。百分比留给布局阶段根据容器宽度计算。
+3. [布局](../packages/engine/src/render/layout.ts) 为可见元素建立布局树。Taffy 询问文字在给定宽度下所需的空间，[行内排版](../packages/engine/src/render/inline.ts) 根据字体、字距和换行点返回宽高。文字分行后，父容器的实际高度才确定。
 4. 将每个节点相对父元素的坐标换算成页面坐标。绘制和命中测试共享裁切区域。绘制指令生成后释放本次布局使用的 WebAssembly 对象。
 
 完整 CSS 级联、行内格式化、表格布局和复杂背景仍有缺口。排查页面差异时，先比较[请求头](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/User-Agent)与响应 HTML，再检查计算样式、节点坐标和最终像素。不同客户端可能收到不同的文档。
@@ -89,7 +89,7 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 
 Node.js 接收窗口事件与计时器回调，QuickJS 执行脚本和 Promise 任务。Luma 负责决定何时派发事件、检查文档版本和提交画面。当前还没有独立的浏览器任务队列，只覆盖 [HTML 事件循环](https://html.spec.whatwg.org/multipage/webappapis.html#event-loops) 的部分行为。
 
-[事件顺序测试](../tests/engine.test.ts) 中，点击按钮先注册零延时定时器，再注册 Promise 回调。第一次 [`dispatch()`](../packages/page/src/index.ts) 调用 QuickJS 执行点击处理函数。[运行时](../packages/runtime/src/index.ts) 在返回前调用 `executePendingJobs()`，所以 `commit()` 读到的是 `click promise`。定时器随后从 Node.js 再次进入 `dispatch()`，按钮变为 `click promise timer`。这两次布局可能共用一次窗口刷新。
+[事件顺序测试](../tests/engine.test.ts) 中，点击按钮先注册零延时定时器，再注册 Promise 回调。第一次 [`dispatch()`](../packages/engine/src/page/index.ts) 调用 QuickJS 执行点击处理函数。[运行时](../packages/engine/src/runtime/index.ts) 在返回前调用 `executePendingJobs()`，所以 `commit()` 读到的是 `click promise`。定时器随后从 Node.js 再次进入 `dispatch()`，按钮变为 `click promise timer`。这两次布局可能共用一次窗口刷新。
 
 [窗口刷新调度](../apps/desktop/src/frames.ts) 在连续缩放时按帧读取最新尺寸。原生窗口持续派发尺寸事件时可以直接绘制，停止拖动后补上最后一次变化。每个页面缓存字宽，滚动时只绘制视口附近的内容。
 
@@ -101,7 +101,7 @@ Node.js 接收窗口事件与计时器回调，QuickJS 执行脚本和 Promise �
 
 主文档限制为 2 MiB。每页最多加载 12 个同源样式或脚本资源，每个上限为 256 KiB。检查前八个图片地址，仅接收同源 PNG、JPEG、WebP 和受限的静态 SVG。图片宽高各不超过 2048 px，单个文件不超过 1 MiB，SVG 上限为 64 KiB。网络错误和不支持的资源会影响页面完整性。应用没有完整浏览器的进程隔离，适合受控的学习页面。
 
-[脚本跳转](../packages/page/src/index.ts) 与 HTTP 跳转共用协议检查。页面尝试从 HTTPS 切换到 HTTP 时，桌面端显示[连接提示](../apps/desktop/src/redirect.ts)。选择继续仅允许当前这次跳转，返回时不会发送该请求。
+[脚本跳转](../packages/engine/src/page/index.ts) 与 HTTP 跳转共用协议检查。页面尝试从 HTTPS 切换到 HTTP 时，桌面端显示[连接提示](../apps/desktop/src/redirect.ts)。选择继续仅允许当前这次跳转，返回时不会发送该请求。
 
 ### 跨平台验证
 

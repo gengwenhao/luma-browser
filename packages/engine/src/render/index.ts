@@ -1,5 +1,5 @@
 import { createCanvas, loadImage, Path2D, type SKRSContext2D } from '@napi-rs/canvas'
-import type { Document } from '@luma/dom'
+import type { Document } from '../dom/index.ts'
 import { layout, type Box, type Images } from './layout.ts'
 import { px, styleSheet, words } from './style.ts'
 import { createMeasurer, font } from './text.ts'

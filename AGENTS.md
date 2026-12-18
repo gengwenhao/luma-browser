@@ -5,7 +5,7 @@
 ## 模块边界
 
 - 桌面层处理窗口与输入。内核应能在无窗口环境中验证布局、事件和绘制结果。
-- 外部网址通过 `packages/network` 加载，`packages/page` 统一装配网络文档和内置文档。`packages/runtime` 对接 QuickJS，排版与绘制留在 `packages/render`。CSS 属性到 Taffy 参数的映射集中在 `taffy.ts`，布局结果同时用于绘制和命中测试。
+- 外部网址通过 `packages/engine/src/network` 加载，`packages/engine/src/page` 统一装配网络文档和内置文档。`packages/engine/src/runtime` 对接 QuickJS，排版与绘制留在 `packages/engine/src/render`。CSS 属性到 Taffy 参数的映射集中在 `taffy.ts`，布局结果同时用于绘制和命中测试。
 - 页面脚本通过明确的 Web API 访问当前文档。引擎对象留在运行时内部，页面不得获取宿主文件系统、进程或原生窗口对象。
 - 用同一份可复现的 HTML 样例核对脚本行为、布局坐标与可见结果。新增行为同时覆盖正常路径和相关失败边界。响应式布局在同一文档上切换宽窄视口，检查重排后的坐标与点击区域。
 - 网络回归使用临时 HTTP 服务，覆盖真实请求、跳转和失败路径。公网访问单独验证，避免把站点内容作为固定断言或提交到仓库。

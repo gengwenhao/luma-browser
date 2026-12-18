@@ -1,11 +1,11 @@
 import { createCanvas } from '@napi-rs/canvas'
-import { font, paint } from '@luma/render'
-import { control, openURL, type Page } from '@luma/page'
+import {
+  control, font, InsecureRedirect, openURL, paint, redirectURL, typedURL, webURL, type AgentMode, type Page,
+} from '@luma/engine'
 import { Editor } from './editor.ts'
 import { home, loadArticle } from './library.ts'
 import { barHeight, commandAt, inAddress, toolbar, type Action } from './toolbar.ts'
 import { redirectNotice } from './redirect.ts'
-import { InsecureRedirect, redirectURL, typedURL, webURL, type AgentMode } from '@luma/network'
 
 export class Browser {
   page: Page

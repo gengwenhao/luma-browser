@@ -1,5 +1,5 @@
 import postcss, { type ChildNode } from 'postcss'
-import { selector, type Element } from '@luma/dom'
+import { selector, type Element } from '../dom/index.ts'
 
 export type Props = Record<string, string>
 type Rule = { matches: (node: Element) => boolean; priority: number; values: Props; queries: string[] }

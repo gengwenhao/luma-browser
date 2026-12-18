@@ -1,4 +1,4 @@
-import type { Element } from '@luma/dom'
+import type { Element } from '../dom/index.ts'
 import { type MeasureText, font } from './text.ts'
 import { px, type Props } from './style.ts'
 

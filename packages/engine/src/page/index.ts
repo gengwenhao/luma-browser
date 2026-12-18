@@ -1,10 +1,9 @@
-import { Document } from '@luma/dom'
-import { createRenderer, contains, type Frame, type Images } from '@luma/render'
-import { createRuntime } from '@luma/runtime'
-import { loadDocument, redirectURL, userAgents, webURL, type AgentMode, type NetworkDocument } from '@luma/network'
+import { Document } from '../dom/index.ts'
+import { createRenderer, contains, type Frame, type Images } from '../render/index.ts'
+import { createRuntime } from '../runtime/index.ts'
+import { loadDocument, redirectURL, userAgents, webURL, type AgentMode, type NetworkDocument } from '../network/index.ts'
 import { collectResources } from './resources.ts'
 
-export { control, type Element } from '@luma/dom'
 export type Page = Awaited<ReturnType<typeof openPage>>
 
 export async function openURL(url: string, width: number, height: number, cancel: AbortSignal, mode?: AgentMode) {

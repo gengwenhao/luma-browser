@@ -1,4 +1,4 @@
-import manifest from '../../../package.json' with { type: 'json' }
+import manifest from '../../../../package.json' with { type: 'json' }
 
 // Conventional desktop compatibility tokens. Luma is the product, independent of the layout engine.
 export function desktopUserAgent(platform: NodeJS.Platform) {

@@ -1,6 +1,6 @@
-import { textOf, type Document } from '@luma/dom'
-import { decodeImages } from '@luma/render'
-import type { NetworkDocument } from '@luma/network'
+import { textOf, type Document } from '../dom/index.ts'
+import { decodeImages } from '../render/index.ts'
+import type { NetworkDocument } from '../network/index.ts'
 
 // Discover once. Requests can finish in any order, but the cascade and script order cannot.
 export async function collectResources(doc: Document, loader?: NetworkDocument) {

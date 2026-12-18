@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { getQuickJS, type QuickJSContext, type QuickJSHandle } from 'quickjs-emscripten'
-import { type Document, textOf } from '@luma/dom'
+import { type Document, textOf } from '../dom/index.ts'
 
 const bindings = readFileSync(new URL('./web-api.js', import.meta.url), 'utf8')
 

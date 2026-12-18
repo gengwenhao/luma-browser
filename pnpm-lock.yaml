@@ -166,18 +166,9 @@ importers:
 
   .:
     devDependencies:
-      '@luma/dom':
+      '@luma/engine':
         specifier: workspace:*
-        version: link:packages/dom
-      '@luma/network':
-        specifier: workspace:*
-        version: link:packages/network
-      '@luma/page':
-        specifier: workspace:*
-        version: link:packages/page
-      '@luma/render':
-        specifier: workspace:*
-        version: link:packages/render
+        version: link:packages/engine
       '@types/node':
         specifier: ^22.18.0
         version: 22.20.8
@@ -190,72 +181,36 @@ importers:
       '@kmamal/sdl':
         specifier: 0.11.13
         version: 0.11.13
-      '@luma/network':
+      '@luma/engine':
         specifier: workspace:*
-        version: link:../../packages/network
-      '@luma/page':
-        specifier: workspace:*
-        version: link:../../packages/page
-      '@luma/render':
-        specifier: workspace:*
-        version: link:../../packages/render
+        version: link:../../packages/engine
       '@napi-rs/canvas':
         specifier: 1.2.1
         version: 1.2.1
 
-  packages/dom:
-    dependencies:
-      parse5:
-        specifier: 8.1.1
-        version: 8.1.1
-
-  packages/network:
-    dependencies:
-      image-size:
-        specifier: 2.4.0
-        version: 2.4.0
-
-  packages/page:
-    dependencies:
-      '@luma/dom':
-        specifier: workspace:*
-        version: link:../dom
-      '@luma/network':
-        specifier: workspace:*
-        version: link:../network
-      '@luma/render':
-        specifier: workspace:*
-        version: link:../render
-      '@luma/runtime':
-        specifier: workspace:*
-        version: link:../runtime
-
-  packages/render:
+  packages/engine:
     dependencies:
       '@fontsource-variable/noto-sans-sc':
         specifier: 5.3.2
         version: 5.3.2
-      '@luma/dom':
-        specifier: workspace:*
-        version: link:../dom
       '@napi-rs/canvas':
         specifier: 1.2.1
         version: 1.2.1
+      image-size:
+        specifier: 2.4.0
+        version: 2.4.0
+      parse5:
+        specifier: 8.1.1
+        version: 8.1.1
       postcss:
         specifier: 8.5.35
         version: 8.5.35
-      taffy-layout:
-        specifier: 4.1.1
-        version: 4.1.1
-
-  packages/runtime:
-    dependencies:
-      '@luma/dom':
-        specifier: workspace:*
-        version: link:../dom
       quickjs-emscripten:
         specifier: 0.32.0
         version: 0.32.0
+      taffy-layout:
+        specifier: 4.1.1
+        version: 4.1.1
 
 packages:
 

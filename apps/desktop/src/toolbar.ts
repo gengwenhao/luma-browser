@@ -1,5 +1,5 @@
 import { Path2D, type SKRSContext2D } from '@napi-rs/canvas'
-import { contains, drawTextField, font, type Selection } from '@luma/render'
+import { contains, drawTextField, font, type Selection } from '@luma/engine'
 
 export const barHeight = 54
 const icons = {

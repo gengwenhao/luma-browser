@@ -16,11 +16,8 @@
     "check": "pnpm typecheck && pnpm test"
   },
   "devDependencies": {
+    "@luma/engine": "workspace:*",
     "@types/node": "^22.18.0",
-    "typescript": "5.9.3",
-    "@luma/page": "workspace:*",
-    "@luma/render": "workspace:*",
-    "@luma/dom": "workspace:*",
-    "@luma/network": "workspace:*"
+    "typescript": "5.9.3"
   }
 }

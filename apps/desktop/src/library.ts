@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { loadImage } from '@napi-rs/canvas'
-import { openPage } from '@luma/page'
+import { openPage } from '@luma/engine'
 
 export const home = 'luma://notes/coast'
 const examples = new URL('../../../examples/', import.meta.url)

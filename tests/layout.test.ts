@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { openPage, type Page } from '@luma/page'
-import { rasterize } from '@luma/render'
+import { openPage, rasterize, type Page } from '@luma/engine'
 
 function box(page: Page, id: string) {
   const found = page.frame.boxes.find(item => item.node.attrs.id === id)

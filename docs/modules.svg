@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="920" height="519" viewBox="0 0 920 519" role="img" aria-labelledby="title desc">
   <title id="title">Luma Browser 的模块分工</title>
-  <desc id="desc">一个 SDL 桌面应用和五个内核包。页面调度加载网络资源，脚本和渲染共享一棵 DOM 树。</desc>
+  <desc id="desc">一个 SDL 桌面应用和一个内核包。页面调度加载网络资源，脚本和渲染共享一棵 DOM 树。</desc>
   <rect width="920" height="519" rx="16" fill="#f6f8fb"/>
   <path d="M200 259.5H243M243 52V467" stroke="#82a0b5" fill="none" stroke-width="2"/>
   <g font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif" fill="#162e46" text-anchor="middle">
@@ -19,7 +19,7 @@
       <path d="M243 32H293M520 32H549" stroke="#82a0b5" stroke-width="2"/>
       <rect x="293" width="227" height="64" rx="10" fill="#dfebf4"/>
       <text x="406" y="27" font-size="18" font-weight="600">页面调度</text>
-      <text x="406" y="50" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" fill="#355671">packages/page</text>
+      <text x="406" y="50" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" fill="#355671">engine/src/page</text>
       <text x="565" y="27" text-anchor="start" font-size="17">组织资源、脚本和事件</text>
       <text x="565" y="50" text-anchor="start" font-size="15" fill="#4a6378">检查文档版本，决定是否生成新帧</text>
     </g>
@@ -27,7 +27,7 @@
       <path d="M243 32H293M520 32H549" stroke="#82a0b5" stroke-width="2"/>
       <rect x="293" width="227" height="64" rx="10" fill="#dfebf4"/>
       <text x="406" y="27" font-size="18" font-weight="600">网络加载</text>
-      <text x="406" y="50" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" fill="#355671">packages/network</text>
+      <text x="406" y="50" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" fill="#355671">engine/src/network</text>
       <text x="565" y="27" text-anchor="start" font-size="17">加载主文档与同源资源</text>
       <text x="565" y="50" text-anchor="start" font-size="15" fill="#4a6378">处理重定向、解码、超时和取消</text>
     </g>
@@ -35,7 +35,7 @@
       <path d="M243 32H293M520 32H549" stroke="#82a0b5" stroke-width="2"/>
       <rect x="293" width="227" height="64" rx="10" fill="#cdeee5"/>
       <text x="406" y="27" font-size="18" font-weight="600">共享文档</text>
-      <text x="406" y="50" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" fill="#355671">packages/dom</text>
+      <text x="406" y="50" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" fill="#355671">engine/src/dom</text>
       <text x="565" y="27" text-anchor="start" font-size="17">保存节点树和文档版本</text>
       <text x="565" y="50" text-anchor="start" font-size="15" fill="#4a6378">脚本写入与布局读取同一份数据</text>
     </g>
@@ -43,7 +43,7 @@
       <path d="M243 32H293M520 32H549" stroke="#82a0b5" stroke-width="2"/>
       <rect x="293" width="227" height="64" rx="10" fill="#dfebf4"/>
       <text x="406" y="27" font-size="18" font-weight="600">脚本与 Web API</text>
-      <text x="406" y="50" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" fill="#355671">packages/runtime</text>
+      <text x="406" y="50" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" fill="#355671">engine/src/runtime</text>
       <text x="565" y="27" text-anchor="start" font-size="17">用 QuickJS 执行脚本和回调</text>
       <text x="565" y="50" text-anchor="start" font-size="15" fill="#4a6378">将页面 API 映射到宿主节点</text>
     </g>
@@ -51,7 +51,7 @@
       <path d="M243 32H293M520 32H549" stroke="#82a0b5" stroke-width="2"/>
       <rect x="293" width="227" height="64" rx="10" fill="#dfebf4"/>
       <text x="406" y="27" font-size="18" font-weight="600">排版与绘制</text>
-      <text x="406" y="50" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" fill="#355671">packages/render</text>
+      <text x="406" y="50" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" fill="#355671">engine/src/render</text>
       <text x="565" y="27" text-anchor="start" font-size="17">计算样式，调用 Taffy 排版</text>
       <text x="565" y="50" text-anchor="start" font-size="15" fill="#4a6378">用 Skia 测量文字并绘制页面</text>
     </g>

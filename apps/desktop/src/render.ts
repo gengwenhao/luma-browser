@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { rasterize } from '@luma/render'
+import { rasterize } from '@luma/engine'
 import { Browser } from './browser.ts'
 import { address, agentMode } from './options.ts'
 import { home, loadArticle } from './library.ts'

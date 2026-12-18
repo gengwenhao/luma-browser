@@ -1,7 +1,7 @@
 import { imageSize } from 'image-size'
 import { userAgents, type AgentMode } from './identity.ts'
 
-export { userAgents, type AgentMode }
+export { desktopUserAgent, userAgents, type AgentMode } from './identity.ts'
 
 function request(userAgent: string, url: URL, signal: AbortSignal, accept: string, redirect: 'manual' | 'error' = 'error') {
   return fetch(url, { signal, redirect, headers: { Accept: accept, 'User-Agent': userAgent } })

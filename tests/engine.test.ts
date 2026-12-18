@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { textOf } from '@luma/dom'
-import { openPage, type Page } from '@luma/page'
-import { rasterize } from '@luma/render'
+import { openPage, rasterize, textOf, type Page } from '@luma/engine'
 import { home, loadArticle } from '../apps/desktop/src/library.ts'
 
 function click(page: Page) {

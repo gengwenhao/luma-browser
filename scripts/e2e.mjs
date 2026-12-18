@@ -10,6 +10,11 @@ import { pathToFileURL } from 'node:url'
 const root = process.argv[2] ? pathToFileURL(resolve(process.argv.splice(2, 1)[0]) + '/') : new URL('../', import.meta.url)
 const require = createRequire(new URL('apps/desktop/package.json', root))
 const sdl = require('@kmamal/sdl')
+const { createCanvas } = require('@napi-rs/canvas')
+const image = createCanvas(120, 40)
+const ink = image.getContext('2d')
+ink.fillStyle = '#3e61c6'
+ink.fillRect(0, 0, 120, 40)
 const createWindow = sdl.video.createWindow.bind(sdl.video)
 sdl.video.createWindow = options => createWindow({ ...options, visible: false })
 
@@ -23,9 +28,11 @@ const server = createServer((req, res) => {
     case '/go': return res.writeHead(302, { Location: '/app' }).end()
     case '/app': return send('text/html', `<!doctype html><title>Ready</title>
       <link rel="stylesheet" href="/site.css"><button>Save</button>
-      <form action="/submit"><input name="term"></form><script src="/app.js"></script>`)
+      <img src="/banner.png"><form action="/submit"><input name="term"></form><script src="/app.js"></script>`)
+    case '/banner.png': return send('image/png', image.toBuffer('image/png'))
     case '/site.css': return send('text/css', `
       html { background: #b92132 } html.done { background: #128c42 }
+      img { position: absolute; top: 240px; left: 40px; width: 120px; height: 100px; object-fit: contain }
       button { position: absolute; top: 40px; left: 40px; width: 144px; height: 48px }
       input { position: absolute; top: 120px; left: 40px; width: 240px; height: 40px }
       @media (max-width: 640px) { html.done { background: #295cbd } button { left: 300px } }`)
@@ -47,7 +54,7 @@ server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const origin = 'http://127.0.0.1:' + server.address().port
 const count = path => requests.filter(url => url.pathname === path).length
-let win, color
+let win, color, center, letterbox
 const titles = []
 async function until(check, message) {
   const limit = Date.now() + 8000
@@ -78,8 +85,13 @@ try {
     assert.equal(format, 'rgba32')
     render(width, height, stride, format, data, ...rest)
     // Sample the background in device pixels, including on Retina displays.
-    const offset = Math.floor(260 * height / win.height) * stride + Math.floor(345 * width / win.width) * 4
-    color = Buffer.from(data.subarray(offset, offset + 3)).toString('hex')
+    function pixel(x, y) {
+      const offset = Math.floor(y * height / win.height) * stride + Math.floor(x * width / win.width) * 4
+      return Buffer.from(data.subarray(offset, offset + 3)).toString('hex')
+    }
+    color = pixel(345, 260)
+    center = pixel(90, 345)
+    letterbox = pixel(90, 302)
     if (titles.at(-1) !== win.title) titles.push(win.title)
   }
   emit('expose')
@@ -89,6 +101,11 @@ try {
   assert.equal(count('/app.js'), 1)
   assert.equal(count('/site.css'), 1)
   console.log('PASS SDL window, local HTTP redirect and stylesheet')
+
+  assert.equal(count('/banner.png'), 1)
+  assert.equal(center, '3e61c6')
+  assert.equal(letterbox, 'b92132')
+  console.log('PASS image aspect ratio and letterboxing')
 
   click(80, 115)
   await until(() => color === '128c42' && win.title === 'Timer finished · Luma', 'Click and timer')

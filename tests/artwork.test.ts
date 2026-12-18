@@ -100,3 +100,23 @@ test('a background position without a color does not paint over earlier content'
   const ctx = rasterize(page.frame, 120).getContext('2d')
   assert.deepEqual([...ctx.getImageData(10, 10, 1, 1).data], [51, 102, 153, 255])
 })
+
+test('object-fit controls image pixels without changing the layout box', async t => {
+  const source = await openPage('<div style="height:10px;background:#cc3333"></div>', 30)
+  const png = rasterize(source.frame, 30).toBuffer('image/png')
+  source.close()
+  for (const [fit, expected] of [['contain', 20], ['cover', 60], ['fill', 60], ['none', 10], ['scale-down', 10]] as const) {
+    const page = await openPage(`<img src="tile" style="width:60px;height:60px;object-fit:${fit}">`,
+      100, { images: new Map([['tile', png]]) })
+    t.after(page.close)
+    const box = page.frame.boxes.find(box => box.image)!
+    assert.equal(box.width, 60)
+    assert.equal(box.height, 60)
+    const ctx = rasterize(page.frame, 100).getContext('2d')
+    const column = ctx.getImageData(30, 0, 1, 60).data
+    let colored = 0
+    for (let y = 0; y < 60; y++) if (column[y * 4 + 1]! < 120) colored++
+    assert.equal(colored, expected, fit)
+    assert.equal(ctx.getImageData(65, 30, 1, 1).data[1], 255)
+  }
+})

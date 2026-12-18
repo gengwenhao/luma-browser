@@ -183,7 +183,7 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
       const background = css['background-color']
       const box: Box = {
         node, x, y, width, height, clip, radius, image, content, color: css.color, opacity,
-        shadow: css['box-shadow'], fill: css.fill, inert: css['pointer-events'] === 'none',
+        objectFit: css['object-fit'], shadow: css['box-shadow'], fill: css.fill, inert: css['pointer-events'] === 'none',
         field: node.tag === 'textarea' || control(node) === 'text' || node.tag === 'input' && node.attrs.type === 'password',
         fieldStyle: node.tag === 'textarea' ? typography(css) : undefined,
         background: !background || /^(?:none|transparent|0\s+0$|url\(|radial-gradient\()/.test(background)

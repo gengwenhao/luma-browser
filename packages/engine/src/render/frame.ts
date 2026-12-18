@@ -7,6 +7,7 @@ type TextStyle = { font: string; height: number; spacing: string; color: string 
 export type Box = Clip & {
   node: Element; background?: string; image?: Image; content?: Rect; field?: boolean; color?: string
   fieldStyle?: TextStyle
+  objectFit?: string
   shadow?: string; fill?: string; inert?: boolean
   borders?: ({ size: number; color: string } | undefined)[]
 }

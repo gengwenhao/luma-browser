@@ -128,7 +128,21 @@ export function paint(ctx: SKRSContext2D, frame: Frame, hover?: number, editing?
     if (image) {
       ctx.clip()
       const area = item.content ?? item
-      if (area.width && area.height) ctx.drawImage(image, area.x, area.y, area.width, area.height)
+      if (area.width && area.height) {
+        const fit = item.objectFit
+        if (fit === 'contain' || fit === 'cover' || fit === 'none' || fit === 'scale-down') {
+          const sx = area.width / image.width, sy = area.height / image.height
+          const scale = fit === 'cover' ? Math.max(sx, sy) : fit === 'none' ? 1
+            : fit === 'scale-down' ? Math.min(sx, sy, 1) : Math.min(sx, sy)
+          const w = image.width * scale, h = image.height * scale
+          const clip = new Path2D()
+          clip.rect(area.x, area.y, area.width, area.height)
+          ctx.save()
+          ctx.clip(clip)
+          ctx.drawImage(image, area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h)
+          ctx.restore()
+        } else ctx.drawImage(image, area.x, area.y, area.width, area.height)
+      }
     }
     const lines = item.borders
     if (lines?.some(Boolean)) {

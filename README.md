@@ -1,5 +1,7 @@
 # Luma Browser
 
+[GitHub](https://github.com/gengwenhao/luma-browser) · [Gitee](https://gitee.com/gengwenhao/luma-browser) · [MIT](LICENSE)
+
 Luma 是一个用 Node.js 和 TypeScript 编写的教学浏览器。输入一个网址，可以沿着源码追踪 HTML、CSS 和 JavaScript 如何变成窗口里的一帧画面。网络页面和内置文章使用同一套 DOM、脚本调度、布局和绘制代码。
 
 ## 启动
@@ -7,11 +9,13 @@ Luma 是一个用 Node.js 和 TypeScript 编写的教学浏览器。输入一个
 使用 Node.js 22.18+ 和 pnpm 12。首次安装需要从 GitHub Releases 下载 SDL 平台库。
 
 ```sh
-pnpm install
-pnpm start skill-runner.com
+pnpm install --frozen-lockfile
+pnpm start
 ```
 
-点击地址栏或按 `⌘L`（Windows 用 `Ctrl+L`），输入网址后回车。省略协议时使用 HTTPS。`Esc` 取消编辑或加载。不带网址运行 `pnpm start` 可打开内置文章。
+启动后会打开内置文章《灯塔亮起之前》。点击「展开全文」，摘要变长，下一段随之下移。
+
+点击地址栏或按 `⌘L`（Windows 用 `Ctrl+L`），输入网址后回车。省略协议时使用 HTTPS。`Esc` 取消编辑或加载。也可以用 `pnpm start URL` 直接打开页面。
 
 默认使用带有平台和 Luma 版本号的桌面 User-Agent。部分网站会根据它返回不同的 HTML。使用 `pnpm start --basic www.baidu.com` 可用原来的 `node` 标识打开新窗口，比较两种响应。网站自行决定是否提供简版页面。
 
@@ -22,6 +26,16 @@ pnpm start skill-runner.com
 - **输入**　文本框与 `textarea` 共用单行编辑器。可用回车提交同源 GET 表单，暂不支持多行编辑。
 - **脚本**　QuickJS 执行内联和同源外部脚本。支持节点查询与插入、文本和属性修改、点击与输入事件、Promise、定时器、`navigator.userAgent`、`performance.now()` 和基础 `location` 导航。尚未实现模块脚本、完整事件传播、页面端 `fetch` 和视频播放。
 - **平台**　已在 macOS arm64 验证原生窗口。Windows x64 是目标平台，尚待实机验证。应用没有完整的进程隔离，适合受控的学习页面，请勿用于登录或处理敏感信息。
+
+## 单独替换一个模块
+
+桌面窗口位于 [apps/desktop](apps/desktop)，浏览器内核位于 [packages/engine](packages/engine/src)。[createEngine](packages/engine/src/index.ts) 接受五个可选的工厂函数。只提供 `createRuntime` 就能换掉脚本执行器，其余模块仍用默认实现。不同窗口可以同时使用不同的内核实例。
+
+[模块测试](tests/modules.test.ts) 里有一个可以直接运行的例子。用十几行代码给按钮指定位置，再点击它。QuickJS 仍然执行原来的网页脚本，Skia 画出的按钮从红色变为绿色。修改窗口宽度后，测试会检查点击区域是否跟着按钮移动。
+
+```sh
+node --test tests/modules.test.ts
+```
 
 ## 从网址读到页面
 
@@ -55,5 +69,9 @@ pnpm start skill-runner.com
 - [内核架构](docs/architecture.md) · 网络、桌面窗口与内核的五个模块
 - [点击时序图](docs/click.svg) · 两次 DOM 写入与一次画面更新
 - [小型浏览器源码导读](docs/reading.md) · 从 TypeScript 布局到 JS 引擎绑定
+
+## 许可
+
+Luma Browser 的源码和内置示例使用 [MIT 许可证](LICENSE)。第三方库和字体沿用各自的许可证。
 
 优先使用系统中文字体，缺少合适的字体时回退到 [Noto Sans SC](https://fontsource.org/fonts/noto-sans-sc)，由 Fontsource 分发，遵循 SIL Open Font License 1.1。许可文本随字体包提供。

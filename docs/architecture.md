@@ -33,16 +33,24 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 
 仓库使用 [pnpm workspace](https://pnpm.io/workspaces)。桌面应用通过 [@luma/engine](../packages/engine/src/index.ts) 打开页面。内核的五个模块可以脱离窗口测试，跨模块调用统一经过各自的 `index.ts`。
 
-| 位置 | 拥有的数据与职责 | 对外结果 |
+| 入口 | 负责的工作 | 接口 |
 | --- | --- | --- |
-| `apps/desktop` | SDL 窗口、地址栏和导航历史 | 转发输入，合成页面和工具栏 |
-| `packages/engine/src/network` | 请求、重定向、解码、取消和资源范围 | HTML 文本、最终地址和资源加载方法 |
-| `packages/engine/src/page` | 当前文档、脚本执行顺序、上一帧结果 | 点击命中测试，决定是否生成新帧 |
-| `packages/engine/src/dom` | 当前文档的节点、文本、属性和修订号 | 查询和同步修改节点，通知页面发生变化 |
-| `packages/engine/src/runtime` | JS 上下文、节点包装对象、事件监听器 | 安装 Web API，执行脚本和监听器 |
-| `packages/engine/src/render` | 样式、布局盒、文本行、绘制指令 | 输出像素与可点击区域，按坐标找到节点 |
+| [desktop](../apps/desktop/src/browser.ts) | 窗口输入、历史记录、页面和工具栏合成 | `Browser.start` 接收一个 `Engine` |
+| [network](../packages/engine/src/network/index.ts) | 请求、重定向、解码、取消和资源范围 | `loadDocument` 返回 `NetworkDocument`，含 HTML、最终地址和资源读取方法 |
+| [dom](../packages/engine/src/dom/index.ts) | 节点、文本、属性和文档修订号 | `createDocument` 返回可查询、可修改的 `PageDocument` |
+| [runtime](../packages/engine/src/runtime/index.ts) | 执行网页脚本和回调，对接 Web API | `createRuntime` 接收文档和 `RuntimeHost`，返回 `ScriptRuntime` |
+| [render](../packages/engine/src/render/index.ts) | 计算样式、测量文字和排版 | `createRenderer` 返回按视口尺寸生成 [Frame](../packages/engine/src/render/frame.ts) 的函数 |
+| [page](../packages/engine/src/page/index.ts) | 组织资源、脚本、事件和画面更新 | `createPage` 返回 `Page`，提供点击、输入、缩放和关闭操作 |
 
-`page` 组合其余四个模块。`runtime` 与 `render` 共享一份宿主 DOM，彼此不直接调用。窗口层无需了解 HTML 标签，DOM 层无需了解 QuickJS 或 SDL。
+### 替换一个模块
+
+以更换 JS 引擎为例。新实现按 [ScriptRuntime](../packages/engine/src/runtime/index.ts) 提供脚本求值、事件派发、停止状态和资源释放。每次求值或派发返回前处理完微任务，点击处理函数可以阻止默认行为。页面通过 `RuntimeHost` 提供计时器和导航，脚本通过 `PageDocument` 修改同一份文档。
+
+用 `createEngine({ createRuntime })` 创建实例，将它作为第四个参数传给 `Browser.start`。其他工厂来自 `defaultModules`。[替换测试](../tests/modules.test.ts) 在同一个进程里打开两个页面，检查替换后的脚本只影响其中一个页面。
+
+排版模块也可以单独替换。新实现生成统一的布局盒、绘制指令和点击区域，原来的 Skia 绘制器继续消费这一帧。更换整个绘图库时，还需适配图片对象、字体测量和桌面的绘图上下文。
+
+`network` 与 `dom` 各自独立。`runtime` 与 `render` 都依赖 `dom`，彼此不直接调用。[边界测试](../tests/boundaries.test.ts) 检查模块间的依赖方向和导入路径。将来某个模块需要单独发布时，可以先迁出它的实现，由原入口适配新包。
 
 教学内核运行在 Node.js 进程中，长时间运行的脚本会阻塞窗口。QuickJS 限制单次运行时长和微任务数量。有脚本的文档各自拥有独立的 QuickJS 上下文。
 

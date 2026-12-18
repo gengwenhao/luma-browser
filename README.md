@@ -67,6 +67,9 @@ node --test tests/modules.test.ts
 | `pnpm render` | 无窗口导出 `out/coast.png` 和 `out/expanded.png` |
 | `pnpm check` | 类型检查和自动化测试，网络测试使用临时 HTTP 服务 |
 | `pnpm e2e` | 用本地测试页验证桌面窗口、重排、输入和导航，需要图形会话 |
+| `pnpm smoke` | 检查文章导出、点击展开、缩窄后跳转，以及返回时正文像素是否恢复 |
+| `pnpm qa` | 依次运行 `check`、`e2e` 和 `smoke`，详细输出保存在 `out/qa/` |
+| `pnpm qa:cc` | 用已登录的 Claude Code 在临时副本执行 `pnpm qa`，需先在本机安装好依赖 |
 | `pnpm package` | 在当前平台打包，解压并复测，输出到 `out/releases/` |
 | `pnpm dev` | 监听 TypeScript 模块变化并重启窗口 |
 

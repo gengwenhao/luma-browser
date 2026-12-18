@@ -25,6 +25,9 @@
     "typecheck": "tsc --noEmit",
     "check": "pnpm typecheck && pnpm test",
     "e2e": "node scripts/e2e.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "qa": "node scripts/qa.mjs",
+    "qa:cc": "node scripts/qa-cc.mjs",
     "package": "node scripts/package.mjs"
   },
   "devDependencies": {

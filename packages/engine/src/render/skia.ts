@@ -1,5 +1,6 @@
 import { createCanvas, Path2D, type SKRSContext2D } from '@napi-rs/canvas'
 import type { Box, Frame } from './frame.ts'
+import { fillBackground } from './background.ts'
 import { px, words } from './style.ts'
 import { font } from './text.ts'
 
@@ -107,8 +108,7 @@ export function paint(ctx: SKRSContext2D, frame: Frame, hover?: number, editing?
           ctx.shadowBlur = Math.min(128, Math.max(0, offsets[2] ?? 0))
         }
       }
-      ctx.fillStyle = background
-      ctx.fill()
+      fillBackground(ctx, item, background)
       ctx.restore()
     }
     if (node.tag === 'svg') drawIcon(ctx, item)

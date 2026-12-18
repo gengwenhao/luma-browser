@@ -1,7 +1,7 @@
 import type { Image } from '@napi-rs/canvas'
 import { control, type Element } from '../dom/index.ts'
 import {
-  Display, FlexDirection, FlexWrap, JustifyContent, loadTaffy, Style, TaffyTree, type StylePropertyValues,
+  AlignItems, Display, FlexDirection, FlexWrap, JustifyContent, loadTaffy, Style, TaffyTree, type StylePropertyValues,
 } from 'taffy-layout'
 import { px, type Props, type styleSheet } from './style.ts'
 import type { MeasureText } from './text.ts'
@@ -87,11 +87,11 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
     }
     let runs: Run[] = []
     let row: Branch[] = []
-    function flushText() {
+    function flushText(joinRow = false) {
       if (runs.some(run => run.br || run.text.trim())) {
         const measure = paragraph(runs, measureText, css['text-align'])
         const text = { ...branch({ display: Display.Block }, [], measure), measure }
-        if (row.length) row.push(text)
+        if (row.length || joinRow) row.push(text)
         else children.push(text)
       }
       runs = []
@@ -101,7 +101,7 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
       const align = css['text-align']
       const justifyContent = align === 'center' ? JustifyContent.Center
         : align === 'right' ? JustifyContent.FlexEnd : JustifyContent.FlexStart
-      children.push(branch({ display: Display.Flex, flexWrap: FlexWrap.Wrap, justifyContent }, row))
+      children.push(branch({ display: Display.Flex, flexWrap: FlexWrap.Wrap, justifyContent, alignItems: AlignItems.Center }, row))
       row = []
     }
     function visit(child: Element | string, inherited: Props, owner?: Element) {
@@ -127,14 +127,17 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
         return
       }
       const positioned = style.position === 'absolute' || style.position === 'fixed'
-      if (!gridOrFlex && !positioned && inline.has(style.display ?? '') && child.tag !== 'input' && child.tag !== 'textarea') {
+      const floating = style.float === 'left' || style.float === 'right'
+      const inFlow = !gridOrFlex && !positioned && !floating
+      if (inFlow && inline.has(style.display ?? '') && child.tag !== 'input' && child.tag !== 'textarea') {
         for (const part of child.children) visit(part, style, owner?.tag === 'a' ? owner : child)
         return
       }
-      flushText()
-      if (!gridOrFlex && !positioned && (rowItems.has(style.display ?? '') || child.tag === 'input' || child.tag === 'textarea')) {
+      if (inFlow && (rowItems.has(style.display ?? '') || child.tag === 'input' || child.tag === 'textarea')) {
+        flushText(true)
         row.push(build(child, style))
       } else {
+        flushText()
         flushRow()
         children.push(build(child, style))
       }
@@ -182,7 +185,7 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
         shadow: css['box-shadow'], fill: css.fill, inert: css['pointer-events'] === 'none',
         field: node.tag === 'textarea' || control(node) === 'text' || node.tag === 'input' && node.attrs.type === 'password',
         fieldStyle: node.tag === 'textarea' ? typography(css) : undefined,
-        background: !background || /^(?:none|transparent|url\(|(?:linear|radial)-gradient\()/.test(background)
+        background: !background || /^(?:none|transparent|url\(|radial-gradient\()/.test(background)
           ? undefined : background,
         borders: sides.map(side => border(css, side)),
       }
@@ -224,5 +227,6 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
     (node.tag === 'a' || node.tag === 'button' || node.tag === 'summary' || control(node) === 'text' || control(node) === 'submit'))
   let extent = 0
   for (const box of boxes) if (!box.clip) extent = Math.max(extent, box.y + box.height)
-  return { drawings, boxes, height: extent, targets, background: root['background-color'] ?? boxes[0]?.background }
+  const background = root['background-color'] ?? boxes[0]?.background
+  return { drawings, boxes, height: extent, targets, background: background?.includes('gradient(') ? undefined : background }
 }

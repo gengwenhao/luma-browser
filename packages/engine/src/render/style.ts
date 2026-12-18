@@ -17,7 +17,7 @@ function declarations(nodes: ChildNode[], important: boolean) {
     if (decl.type !== 'decl' || !!decl.important !== important) continue
     const key = decl.prop.startsWith('--') ? decl.prop : decl.prop.toLowerCase()
     const value = decl.value.trim()
-    if (value.length > 512 || value.endsWith('\\9') || decl.raws.before?.trim() === '*') continue
+    if (!value || value.length > 512 || value.endsWith('\\9') || decl.raws.before?.trim() === '*') continue
     if (key === 'font') {
       const sizes = /(?:^|\s)(?:(\d{3}|bold|normal)\s+)?([.\d]+px)(?:\/([.\d]+(?:px)?))?/.exec(value)
       if (sizes?.[1]) props['font-weight'] = sizes[1]
@@ -82,15 +82,30 @@ function resolve(raw: string, props: Props, width: number, height: number, em: n
     const scale = unit === 'em' ? em : unit === 'rem' ? 16 : unit === 'vw' ? width / 100 : height / 100
     return Number(number) * scale + 'px'
   })
-  return value.replace(/\b(clamp|min|max)\(([^()]+)\)/g, (original, fn, list) => {
-    const values = String(list).split(',').map(arg => px(arg.trim(), NaN, width))
-    if (!values.every(Number.isFinite)) return original
-    const [min, preferred, max] = values
-    if (fn === 'clamp' && min != null && preferred != null && max != null) {
-      return Math.max(min, Math.min(max, preferred)) + 'px'
-    }
-    return fn === 'min' ? Math.min(...values) + 'px' : Math.max(...values) + 'px'
-  })
+  // Resolve innermost length expressions first. Leave percentages for the containing block.
+  for (let depth = 0; depth < 8 && value.includes('('); depth++) {
+    const next = value.replace(/\b(calc|clamp|min|max)\(([^()]+)\)/g, (original, fn, list) => {
+      if (fn === 'calc') {
+        const sum = String(list).replace(/([\d.]+)px\s*\*\s*([\d.]+)\b/g,
+          (_, n, factor) => Number(n) * Number(factor) + 'px')
+        const terms = /^\s*(-?[\d.]+)px\s*([-+])\s*([\d.]+)px\s*$/.exec(sum)
+        if (!terms) return 'calc(' + sum + ')'
+        const result = Number(terms[1]) + Number(terms[3]) * (terms[2] === '-' ? -1 : 1)
+        return Number.isFinite(result) ? result + 'px' : original
+      }
+      const values = String(list).split(',').map(arg => px(arg.trim(), NaN, width))
+      if (!values.every(Number.isFinite)) return original
+      const [min, preferred, max] = values
+      if (fn === 'clamp') {
+        if (values.length !== 3 || min == null || preferred == null || max == null) return original
+        return Math.max(min, Math.min(max, preferred)) + 'px'
+      }
+      return (fn === 'min' ? Math.min(...values) : Math.max(...values)) + 'px'
+    })
+    if (next === value) break
+    value = next
+  }
+  return value
 }
 
 export function styleSheet(sources: string[], defaults = '') {

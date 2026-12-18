@@ -195,3 +195,45 @@ test('late styles keep specificity and source order across selector groups, medi
   click(page, 'modify')
   assert.equal(box(page, 'search').width, 125)
 })
+
+test('floated links keep an inline marker next to the title with a nested viewport margin', async t => {
+  const page = await openPage(`<style>
+    main { margin-top: min(100px, max(calc(20vh - 20px), 32px)); width: 320px }
+    a { float: left; display: inline; width: 100%; line-height: 36px; white-space: nowrap }
+    #rank { display: inline-block; width: 22px; margin-right: 4px; line-height: 18px }
+    #title { display: inline }
+    </style><header style="height:10px"></header><main id="news"><a href="/post" id="link">
+      <span id="rank" style="display: ;">3</span><span id="title">Sample headline</span>
+    </a></main>`, 700, { height: 400 })
+  t.after(page.close)
+  for (const [height, expected] of [[400, 70], [150, 42], [900, 110]] as const) {
+    page.resize(700, height)
+    const link = box(page, 'link'), rank = box(page, 'rank')
+    const title = page.frame.drawings.find(item => 'text' in item && item.text === 'Sample headline')
+    assert.ok(title)
+    assert.equal(link.y, expected)
+    assert.equal(rank.y + rank.height / 2, title.y)
+    assert.ok(title.x >= rank.x + rank.width + 4)
+    assert.equal(page.hitTest(title.x + 1, title.y)?.attrs.id, 'link')
+  }
+})
+
+test('linear gradients paint a rounded border, padding box and multicolor surface', async t => {
+  const page = await openPage(`<style>
+    div { width: 100px; height: 40px; border-radius: 8px }
+    #panel { border: 4px solid transparent; background: linear-gradient(white, white) padding-box,
+      linear-gradient(90deg, red, blue) border-box }
+    #button { background: linear-gradient(90deg, #ff0000 0%, rgb(0, 255, 0), #0000ff 100%) }
+    </style><div id="panel"></div><div id="button"></div>`, 120)
+  t.after(page.close)
+  const ctx = rasterize(page.frame, 120).getContext('2d')
+  const rgb = (x: number, y: number) => [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3)
+  assert.deepEqual(rgb(0, 0), [255, 255, 255])
+  assert.deepEqual(rgb(50, 20), [255, 255, 255])
+  assert.ok(rgb(1, 20)[0]! > 240)
+  assert.ok(rgb(1, 20)[2]! < 16)
+  assert.ok(rgb(98, 20)[0]! < 16)
+  assert.ok(rgb(98, 20)[2]! > 240)
+  assert.ok(rgb(50, 60)[1]! > 240)
+  assert.ok(rgb(50, 60)[0]! < 16)
+})

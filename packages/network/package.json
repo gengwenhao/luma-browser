@@ -1,0 +1,9 @@
+{
+  "name": "@luma/network",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "image-size": "2.4.0"
+  }
+}

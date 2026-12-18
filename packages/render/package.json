@@ -1,0 +1,13 @@
+{
+  "name": "@luma/render",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@fontsource-variable/noto-sans-sc": "5.3.2",
+    "@luma/dom": "workspace:*",
+    "@napi-rs/canvas": "1.2.1",
+    "postcss": "8.5.35",
+    "taffy-layout": "4.1.1"
+  }
+}

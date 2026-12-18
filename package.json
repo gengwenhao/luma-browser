@@ -1,0 +1,26 @@
+{
+  "name": "luma-browser",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.14.0",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node apps/desktop/src/main.ts",
+    "dev": "node --watch apps/desktop/src/main.ts",
+    "render": "node apps/desktop/src/render.ts",
+    "test": "node --test tests/desktop.test.ts tests/engine.test.ts tests/web.test.ts tests/navigation.test.ts tests/layout.test.ts tests/loading.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "5.9.3",
+    "@luma/page": "workspace:*",
+    "@luma/render": "workspace:*",
+    "@luma/dom": "workspace:*",
+    "@luma/network": "workspace:*"
+  }
+}

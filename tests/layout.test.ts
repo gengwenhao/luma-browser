@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { openPage, type Page } from '@luma/page'
+import { rasterize } from '@luma/render'
+
+function box(page: Page, id: string) {
+  const found = page.frame.boxes.find(item => item.node.attrs.id === id)
+  assert.ok(found, 'missing box for ' + id)
+  return found
+}
+
+function click(page: Page, id: string) {
+  const { x, y, width, height } = box(page, id)
+  page.pointerDown(x + width / 2, y + height / 2)
+  page.pointerUp(x + width / 2, y + height / 2)
+}
+
+test('a responsive search field keeps its hit area below icons and hidden controls', async t => {
+  const page = await openPage(`<style>
+      main { display: grid; width: 100%; grid-template-columns: 48px 1fr }
+      svg { width: auto; height: 24px; fill: currentColor; color: #336699 }
+      section { display: contents }
+      textarea, button { grid-area: 1 / 2 / 2 / 3; margin-inline-start: 12px;
+        width: calc(100% - 64px); height: 42px; border: none; padding: 0 }
+      #overlay { pointer-events: none }
+      #hidden { visibility: hidden }
+      @media only screen and (max-height: 420px) { #overlay { display: none } }
+    </style>
+    <main>
+      <svg id="icon" viewBox="0 0 48 24"><path d="M0 0H48V24H0Z"/></svg>
+      <section><textarea id="query" name="q" rows="1"></textarea></section>
+      <button id="hidden">Invisible</button>
+      <button id="overlay">Icon</button>
+    </main>`, 720, { height: 600 })
+  t.after(page.close)
+  const icon = box(page, 'icon')
+  assert.deepEqual([icon.width, icon.height], [48, 24])
+  const pixel = rasterize(page.frame, 720).getContext('2d').getImageData(12, 12, 1, 1)
+  assert.deepEqual([...pixel.data], [51, 102, 153, 255])
+  assert.equal(box(page, 'overlay').x, box(page, 'query').x)
+  assert.ok(!page.frame.drawings.some(item => 'text' in item && item.text === 'Invisible'))
+  for (const [w, h] of [[720, 600], [380, 400]] as const) {
+    page.resize(w, h)
+    const q = box(page, 'query')
+    assert.equal(q.x, 60)
+    assert.equal(page.hitTest(q.x + 12, q.y + 10)?.attrs.id, 'query')
+    assert.equal(page.frame.targets.length, 1)
+    assert.equal(page.frame.boxes.some(item => item.node.attrs.id === 'overlay'), h > 420)
+  }
+})
+
+test('wide and narrow layouts use the same document, recomputing media, grid and flex sizes', async t => {
+  const page = await openPage(`
+    <style>
+      :root { --page: min(80%, 960px); --accent: #a47414 }
+      header, main { width: var(--page); margin-inline: auto }
+      header { display: flex; justify-content: space-between; height: 64px; align-items: center }
+      button { width: 80px; height: 32px }
+      main { display: grid; grid-template-columns: 40% 60%; align-items: center }
+      #copy { font-size: clamp(18px, 3vw, 42px); line-height: 1 }
+      em { color: var(--accent) }
+      #media { aspect-ratio: 2; width: 100% }
+      @media (max-width: 600px) {
+        :root { --page: 90% }
+        main { grid-template-columns: 1fr; gap: 16px }
+        header button:last-child { display: none }
+      }
+    </style>
+    <header><button id="first">A</button><button id="last">B</button></header>
+    <main><div id="copy">甲<em>乙</em><br>丙</div><div id="media"></div></main>
+  `, 1000)
+  t.after(page.close)
+  const wide = () => {
+    assert.deepEqual([box(page, 'first').x, box(page, 'first').y, box(page, 'last').x], [100, 16, 820])
+    assert.equal(box(page, 'copy').width, 320)
+    assert.equal(box(page, 'copy').height, 60)
+    assert.equal(box(page, 'media').x, 420)
+    assert.equal(box(page, 'media').width, 480)
+    assert.equal(box(page, 'media').height, 240)
+    assert.equal(page.hitTest(840, 32)?.attrs.id, 'last')
+  }
+  wide()
+  const line = page.frame.drawings.filter(item => 'text' in item)
+  const a = line.find(item => item.text === '甲')!
+  const b = line.find(item => item.text === '乙')!
+  assert.equal(a.y, b.y)
+  assert.ok(b.x > a.x)
+  assert.equal(b.color, '#a47414')
+  page.resize(600)
+  assert.equal(page.frame.targets.length, 1)
+  assert.equal(box(page, 'copy').width, 540)
+  assert.equal(box(page, 'copy').height, 36)
+  assert.equal(box(page, 'media').x, 30)
+  assert.equal(box(page, 'media').y, box(page, 'copy').y + 36 + 16)
+  page.resize(1000)
+  wide()
+})
+
+test('absolute children are clipped for both pixels and pointer hits', async t => {
+  const page = await openPage(`
+    <style>
+      main { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 20px }
+      section { margin-left: 30px; height: 60px; position: relative; overflow: hidden; border-radius: 5px }
+      a { position: absolute; width: 150%; height: 80px; left: -25%; top: -10px; background: #118833 }
+    </style>
+    <main><section id="clip"><a id="child"></a></section><aside id="other"></aside></main>
+  `, 350)
+  t.after(page.close)
+  assert.equal(box(page, 'clip').width, 200)
+  assert.equal(box(page, 'child').width, 300)
+  assert.equal(box(page, 'other').x, 250)
+  assert.equal(page.frame.height, 60)
+  assert.equal(page.hitTest(10, 20), undefined)
+  assert.equal(page.hitTest(50, 20)?.attrs.id, 'child')
+  const ctx = rasterize(page.frame, 350).getContext('2d')
+  const pixel = (x: number) => Array.from(ctx.getImageData(x, 20, 1, 1).data)
+  assert.deepEqual(pixel(10), [255, 255, 255, 255])
+  assert.deepEqual(pixel(50), [17, 136, 51, 255])
+  assert.deepEqual(pixel(240), [255, 255, 255, 255])
+})
+
+test('a page script builds controls, changes the cascade and reflows once after microtasks', async t => {
+  const page = await openPage(`
+    <style>
+      section { display: grid; gap: 10px }
+      [aria-pressed=true] { background: #125e5c }
+      [data-state=on] p:not(.fixed) { display: block }
+      [data-state=off] p:not(.fixed) { display: none }
+      p { height: 64px }
+    </style>
+    <p class="fixed">Outside</p>
+    <section id="card" data-state="off"><strong>Title</strong><p id="extra">Content</p></section>
+    <button id="next">Next</button>
+    <script>
+      const card = document.querySelector('#card')
+      if (card.querySelectorAll('p').length !== 1) throw Error('scope')
+      if (new TextEncoder().encode('文').length !== 3) throw Error('encoding')
+      const control = document.createElement('button')
+      control.id = 'show'
+      control.append(card.querySelector('strong').cloneNode(true), document.createTextNode('!'))
+      card.querySelector('p').before(control)
+      control.addEventListener('click', () => {
+        control.setAttribute('aria-pressed', 'true')
+        Promise.resolve().then(() => { card.dataset.state = 'on' })
+      })
+    </script>
+  `, 440)
+  t.after(page.close)
+  assert.deepEqual(page.errors, [])
+  assert.equal(page.doc.querySelectorAll('button')[0]?.attrs.id, 'show')
+  const y = box(page, 'next').y
+  click(page, 'show')
+  assert.deepEqual(page.errors, [])
+  assert.equal(box(page, 'show').background, '#125e5c')
+  assert.equal(box(page, 'next').y - y, 74)
+  assert.equal(page.frameCount, 2)
+  page.resize(360)
+  assert.equal(box(page, 'show').background, '#125e5c')
+})
+
+test('details toggles move following elements and hide closed links from hit tests', async t => {
+  const page = await openPage(`<details><summary id="toggle">More</summary><a>Hidden</a></details>
+    <div id="end">End</div>`, 380)
+  t.after(page.close)
+  const y = box(page, 'end').y
+  assert.equal(page.frame.targets.length, 1)
+  click(page, 'toggle')
+  assert.ok(box(page, 'end').y > y)
+  assert.equal(page.frame.targets.length, 2)
+  click(page, 'toggle')
+  assert.equal(box(page, 'end').y, y)
+})

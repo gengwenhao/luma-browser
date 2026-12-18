@@ -1,0 +1,10 @@
+{
+  "name": "@luma/runtime",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@luma/dom": "workspace:*",
+    "quickjs-emscripten": "0.32.0"
+  }
+}

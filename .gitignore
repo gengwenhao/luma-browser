@@ -1,0 +1,7 @@
+node_modules/
+.idea/
+out/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+*.log

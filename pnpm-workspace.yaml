@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+  - packages/*
+
+allowBuilds:
+  '@kmamal/sdl': true
+registry: https://registry.npmjs.org/

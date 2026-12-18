@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { textOf } from '@luma/dom'
+import { openPage, type Page } from '@luma/page'
+import { rasterize } from '@luma/render'
+import { home, loadArticle } from '../apps/desktop/src/library.ts'
+
+function click(page: Page) {
+  const { x, y } = page.frame.targets[0]!
+  page.pointerDown(x + 3, y + 3)
+  page.pointerUp(x + 3, y + 3)
+}
+
+for (const address of [home, 'luma://notes/lake']) {
+  test(address + ' · two DOM writes produce one frame and two extra lines', async t => {
+    const page = await loadArticle(address, 1000)
+    t.after(() => page.close())
+    const before = page.frame.targets[1]!.y
+    const cover = rasterize(page.frame, 1000).toBuffer('image/png')
+    assert.ok(page.frame.boxes.some(box => box.image && box.height === 280))
+    click(page)
+    assert.deepEqual(page.errors, [])
+    assert.equal(page.frameCount, 2)
+    assert.equal(textOf(page.doc.getElementById('more')!), '收起')
+    assert.equal(page.frame.targets[1]!.y - before, 48)
+    assert.notDeepEqual(rasterize(page.frame, 1000).toBuffer('image/png'), cover)
+    click(page)
+    assert.equal(page.frameCount, 3)
+    assert.deepEqual(rasterize(page.frame, 1000).toBuffer('image/png'), cover)
+  })
+}
+
+test('ID beats class, later equal selectors win, text inherits color and wraps', async t => {
+  const page = await openPage(`
+    <style>#story {color: blue} .intro {color: gray} #story {color: teal}</style>
+    <main class="intro" id="story"><p>一段会换行的中文文字</p></main>
+    <button>OK</button>`, 400)
+  t.after(() => page.close())
+  const line = page.frame.drawings.find(item => 'text' in item)
+  assert.ok(line && 'color' in line && line.color === 'teal')
+  const y = page.frame.targets[0]!.y
+  page.resize(100)
+  assert.ok(page.frame.targets[0]!.y > y)
+  page.resize(100)
+  assert.equal(page.frameCount, 2)
+})
+
+test('the same JS wrapper sees synchronous writes, then promise jobs run', async t => {
+  const page = await openPage(`<button id="b">ready</button>
+    <script>
+      const b = document.getElementById('b')
+      if (window !== globalThis || document.getElementById('none') !== null) throw Error('document')
+      if (typeof process !== 'undefined' || typeof require !== 'undefined') throw Error('host leak')
+      b.addEventListener('click', function(event) {
+        if (event.target !== b || this !== document.getElementById('b')) throw Error('identity')
+        b.textContent = 'now'
+        Promise.resolve().then(() => b.textContent += ' later')
+        b.textContent += ' again'
+      })
+    </script>`, 500)
+  t.after(() => page.close())
+  click(page)
+  assert.deepEqual(page.errors, [])
+  assert.equal(textOf(page.doc.getElementById('b')!), 'now again later')
+  assert.equal(page.frameCount, 2)
+})
+
+test('event loop: click and Promise share one layout, a timer starts the next', { timeout: 3000 }, async t => {
+  const page = await openPage(`<button>ready</button>
+    <script>
+      const button = document.querySelector('button')
+      button.onclick = () => {
+        const start = performance.now()
+        button.textContent = 'click'
+        setTimeout(() => {
+          if (performance.now() < start || !Number.isFinite(performance.timeOrigin)) throw Error('clock')
+          button.textContent += ' timer'
+        }, 0)
+        Promise.resolve().then(() => button.textContent += ' promise')
+      }
+    </script>`, 500)
+  t.after(page.close)
+  const updated = new Promise<void>(resolve => { page.onUpdate = resolve })
+  const label = () => textOf(page.doc.querySelector('button')!)
+  assert.equal(page.frameCount, 1)
+  click(page)
+  assert.equal(label(), 'click promise')
+  assert.equal(page.frameCount, 2)
+  await updated
+  assert.deepEqual(page.errors, [])
+  assert.equal(label(), 'click promise timer')
+  assert.equal(page.frameCount, 3)
+})
+
+test('a drag, a removed listener and a closed page cannot dispatch a click', async () => {
+  const page = await openPage(`<button id="b">test</button>
+    <script>
+      const b = document.getElementById('b')
+      const fail = () => { throw Error('removed listener') }
+      b.addEventListener('click', fail)
+      b.removeEventListener('click', fail)
+    </script>`, 300)
+  page.pointerDown(1, 1)
+  page.pointerUp(300, 1)
+  click(page)
+  page.close()
+  assert.equal(page.hitTest(1, 1), undefined)
+  assert.deepEqual(page.errors, [])
+  assert.equal(page.frameCount, 1)
+})
+
+test('a thrown script leaves prior DOM writes intact and reports the error', async t => {
+  const page = await openPage(`<button id="b">ready</button>
+    <script>
+      const b = document.getElementById('b')
+      b.addEventListener('click', () => { b.textContent = 'saved'; throw Error('boom') })
+    </script>`, 400)
+  t.after(() => page.close())
+  click(page)
+  assert.match(page.errors[0]!, /boom/)
+  assert.equal(page.frameCount, 2)
+  assert.equal(textOf(page.doc.getElementById('b')!), 'saved')
+})
+
+test('interrupt an infinite script without hanging the host', { timeout: 3000 }, async t => {
+  const page = await openPage('<p>ok</p><script>while (true) {}</script>', 300)
+  t.after(() => page.close())
+  assert.match(page.errors[0]!, /interrupted/)
+  assert.ok(page.frame.height > 0)
+})

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>灯塔亮起之前</title>
+  <style>
+    body { padding: 24px; color: #172f36; }
+    main { margin: auto; max-width: 800px; }
+    .issue { margin-top: 10px; color: #1d7873; font-size: 13px; font-weight: 700; }
+    h1 { margin-top: 8px; font-size: 38px; font-weight: 700; }
+    img { margin-top: 22px; border-radius: 12px; }
+    #story { margin-top: 22px; color: #334b52; font-size: 16px; line-height: 24px; }
+    button { width: 116px; margin-top: 20px; padding: 10px; border-radius: 8px;
+             background: #125e5c; color: white; font-size: 14px; font-weight: 600; }
+    hr { height: 1px; margin-top: 32px; background: #dce5e3; }
+    a { margin-top: 13px; padding: 6px; text-align: right; color: #166461; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="issue">沿岸手记　 /　 COASTAL NOTES　 01</p>
+    <h1>灯塔亮起之前</h1>
+    <img src="coast.svg" alt="夕阳下的灯塔与归航的帆船">
+    <p id="story">傍晚六点，最后一班渡轮绕过岬角。海面还亮着，灯塔比平时晚醒了几分钟。</p>
+    <button id="more">展开全文</button>
+    <hr>
+    <a href="luma://notes/lake">下一篇　山湖的早晨　→</a>
+  </main>
+  <script>
+    const story = document.getElementById('story')
+    const button = document.getElementById('more')
+    const summary = story.textContent
+    const rest = '我沿着石阶往上走，鞋底踩碎了几片干透的松针。守塔人坐在门口补一张旧渔网，听见脚步声，抬头指了指远处。两只白帆正顺着那条细窄的金线，一前一后地驶回港湾。'
+    let expanded = false
+    button.addEventListener('click', () => {
+      expanded = !expanded
+      button.textContent = expanded ? '收起' : '展开全文'
+      story.textContent = expanded ? summary + rest : summary
+    })
+  </script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>山湖的早晨</title>
+  <style>
+    body { padding: 24px; color: #263356; }
+    main { margin: auto; max-width: 800px; }
+    .issue { margin-top: 10px; color: #575b9d; font-size: 13px; font-weight: 700; }
+    h1 { margin-top: 8px; font-size: 38px; font-weight: 700; }
+    img { margin-top: 22px; border-radius: 12px; }
+    #story { margin-top: 22px; color: #3f4963; font-size: 16px; line-height: 24px; }
+    button { width: 116px; margin-top: 20px; padding: 10px; border-radius: 8px;
+             background: #464984; color: white; font-size: 14px; font-weight: 600; }
+    hr { height: 1px; margin-top: 32px; background: #dfe2ed; }
+    a { margin-top: 13px; padding: 6px; text-align: right; color: #464984; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="issue">沿岸手记　 /　 COASTAL NOTES　 02</p>
+    <h1>山湖的早晨</h1>
+    <img src="lake.svg" alt="晨光穿过远山，落在湖水上">
+    <p id="story">山谷的雾散开时，湖边的小船还系在树上。桨梢轻轻碰着船舷，声音传出去很远。</p>
+    <button id="more">展开全文</button>
+    <hr>
+    <a href="luma://notes/coast">←　上一篇　灯塔亮起之前</a>
+  </main>
+  <script>
+    const story = document.getElementById('story')
+    const button = document.getElementById('more')
+    const summary = story.textContent
+    const rest = '岸边有人把一壶水放上炉子，水还没烧开，第一束光就越过了山脊。我把手伸进湖里，倒影碎成许多小块，再抬头时，对面山坡上的几间木屋已经晒到了太阳。'
+    button.addEventListener('click', () => {
+      const expand = story.textContent === summary
+      button.textContent = expand ? '收起' : '展开全文'
+      Promise.resolve().then(() => {
+        story.textContent = expand ? summary + rest : summary
+      })
+    })
+  </script>
+</body>
+</html>

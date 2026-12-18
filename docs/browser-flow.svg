@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="1280" viewBox="0 0 1152 1280" role="img" aria-labelledby="title description">
+  <title id="title">Luma 浏览器的交互流程</title>
+  <desc id="description">打开网址、点击保存和缩放窗口分别触发页面提交。提交时，首次加载、DOM 版本变化或窗口尺寸变化会引起重排。Luma 将样式转成 Taffy 布局节点，利用 Skia 字宽计算换行，根据坐标生成绘制指令和点击区域，最后由 Skia 绘制，SDL 显示。版本未变时，绘制可复用已有布局。</desc>
+  <g font-family="PingFang SC, Microsoft YaHei, Heiti SC, Noto Sans CJK SC, sans-serif" fill="#173145">
+    <rect x="0" y="0" width="1152" height="1280" rx="15" fill="#f6f9fb" stroke="none"/>
+    <path d="M34 42a15 15 0 0 1 30 0Q50 37 34 42Z" stroke="none" stroke-width="0" fill="#f4a352" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M30 49 C43 43 53 54 67 48 M34 57 C43 52 54 62 63 56" stroke="#08746a" stroke-width="3.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="82" y="56" font-size="30" fill="#173145" text-anchor="start" font-weight="650">Luma 浏览器的交互流程</text>
+    <text x="1118" y="53" font-size="18" fill="#415e70" text-anchor="end" font-weight="400">同一个网页中的三次操作</text>
+    <path d="M32 81H1120" stroke="#d1dde5" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <g id="navigation">
+    <rect x="32" y="100" width="344" height="48" rx="10" fill="#e6f0ff" stroke="none"/>
+    <g transform="translate(123 112)">
+    <path d="M1 5Q1 3 3 3H22Q24 3 24 5V20Q24 22 22 22H3Q1 22 1 20ZM1 9H24M5 6H6M10 6H11M6 15H17M14 12L17 15L14 18" stroke="#215faa" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <text x="219" y="132" font-size="21" fill="#215faa" text-anchor="middle" font-weight="600">打开网址</text>
+    <rect x="32" y="164" width="344" height="76" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
+    <text x="204" y="195" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">Node.js 请求主文档</text>
+    <text x="204" y="222" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">输入网址后获取并解码 HTML</text>
+    <path d="M204 243V261" stroke="#215faa" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M204 261m-5 -7 5 7 5 -7" stroke="#215faa" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="32" y="265" width="344" height="76" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
+    <text x="204" y="296" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">parse5 构建完整 DOM</text>
+    <text x="204" y="323" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">再收集样式、脚本和图片</text>
+    <path d="M204 344V362" stroke="#215faa" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M204 362m-5 -7 5 7 5 -7" stroke="#215faa" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="32" y="366" width="344" height="76" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
+    <text x="204" y="397" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">并发加载同源资源</text>
+    <text x="204" y="424" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">提取内联脚本，读取外部 JS 源码</text>
+    <path d="M204 445V463" stroke="#215faa" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M204 463m-5 -7 5 7 5 -7" stroke="#215faa" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="32" y="467" width="344" height="103" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
+    <text x="204" y="498" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">QuickJS 执行普通脚本</text>
+    <text x="204" y="525" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">通过 Web API 写入「保存」并绑定点击</text>
+    <text x="204" y="549" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">再派发 DOMContentLoaded 和 load</text>
+    <path d="M204 574V583Q204 593 214 593H388Q398 593 398 603V610" stroke="#215faa" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M398 610m-5 -7 5 7 5 -7" stroke="#215faa" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="click">
+    <rect x="404" y="100" width="344" height="48" rx="10" fill="#def3ee" stroke="none"/>
+    <g transform="translate(478 112)">
+    <path d="M4 1L21 13L13 14L18 22L14 24L9 16L4 22ZM13 4L16 1M19 7L23 6" stroke="#08746a" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <text x="591" y="132" font-size="21" fill="#08746a" text-anchor="middle" font-weight="600">点击「保存」</text>
+    <rect x="404" y="164" width="344" height="76" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
+    <text x="576" y="195" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">SDL 接收鼠标事件</text>
+    <text x="576" y="222" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">窗口坐标换算成页面坐标</text>
+    <path d="M576 243V261" stroke="#08746a" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M576 261m-5 -7 5 7 5 -7" stroke="#08746a" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="404" y="265" width="344" height="76" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
+    <text x="576" y="296" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">Luma 查找点击目标</text>
+    <text x="576" y="323" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">按下和松开都命中同一个按钮</text>
+    <path d="M576 344V362" stroke="#08746a" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M576 362m-5 -7 5 7 5 -7" stroke="#08746a" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="404" y="366" width="344" height="76" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
+    <text x="576" y="397" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">QuickJS 执行点击回调</text>
+    <text x="576" y="424" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">DOM 中的文字改为「保存中」</text>
+    <path d="M576 445V463" stroke="#08746a" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M576 463m-5 -7 5 7 5 -7" stroke="#08746a" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="404" y="467" width="344" height="103" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
+    <text x="576" y="498" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">QuickJS 处理 Promise 微任务</text>
+    <text x="576" y="525" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">DOM 中的文字再次改为「完成」</text>
+    <text x="576" y="549" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">此时屏幕仍显示「保存」</text>
+    <path d="M576 574V610" stroke="#08746a" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M576 610m-5 -7 5 7 5 -7" stroke="#08746a" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="resize">
+    <rect x="776" y="100" width="344" height="48" rx="10" fill="#ede9fb" stroke="none"/>
+    <g transform="translate(867 112)">
+    <path d="M10 2H2V10M2 2L11 11M15 22H23V14M23 22L14 13" stroke="#7054a5" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <text x="963" y="132" font-size="21" fill="#7054a5" text-anchor="middle" font-weight="600">缩小窗口</text>
+    <rect x="776" y="164" width="344" height="76" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
+    <text x="948" y="195" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">SDL 通知窗口尺寸变化</text>
+    <text x="948" y="222" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">页面宽度从 760 px 缩至 360 px</text>
+    <path d="M948 243V261" stroke="#7054a5" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M948 261m-5 -7 5 7 5 -7" stroke="#7054a5" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="776" y="265" width="344" height="76" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
+    <text x="948" y="296" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">窗口调度器合并连续刷新</text>
+    <text x="948" y="323" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">允许绘制时读取最新的窗口尺寸</text>
+    <path d="M948 344V362" stroke="#7054a5" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M948 362m-5 -7 5 7 5 -7" stroke="#7054a5" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="776" y="366" width="344" height="76" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
+    <text x="948" y="397" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">Luma 更新页面视口</text>
+    <text x="948" y="424" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">复用 DOM、样式规则和已加载的资源</text>
+    <path d="M948 445V463" stroke="#7054a5" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M948 463m-5 -7 5 7 5 -7" stroke="#7054a5" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="776" y="467" width="344" height="103" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
+    <text x="948" y="498" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">page.resize() 使旧布局失效</text>
+    <text x="948" y="525" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">将上次布局的版本号设为 −1</text>
+    <text x="948" y="549" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">无需重新执行页面脚本</text>
+    <path d="M948 574V583Q948 593 938 593H764Q754 593 754 603V610" stroke="#7054a5" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M754 610m-5 -7 5 7 5 -7" stroke="#7054a5" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="commit">
+    <path d="M316 615H836L862 656L836 697H316L290 656Z" stroke="none" stroke-width="0" fill="#173145" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="576" y="650" font-size="22" fill="white" text-anchor="middle" font-weight="600">commit()  是否需要重新布局？</text>
+    <text x="576" y="679" font-size="17" fill="#d9e7ef" text-anchor="middle" font-weight="400">比较文档版本与上次布局记录的版本</text>
+    <path d="M868 656H916" stroke="#486678" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M916 656m-7 -5 7 5 -7 5" stroke="#486678" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="893" y="642" font-size="16" fill="#415e70" text-anchor="middle" font-weight="400">否</text>
+    <rect x="922" y="621" width="190" height="70" rx="10" fill="#e8eff4" stroke="#cbd9e2"/>
+    <text x="1017" y="650" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">复用已有布局</text>
+    <text x="1017" y="676" font-size="16" fill="#415e70" text-anchor="middle" font-weight="400">保留绘制指令</text>
+    <path d="M1017 694V706Q1017 716 1027 716H1084Q1094 716 1094 726V1113Q1094 1123 1084 1123H316" stroke="#486678" stroke-width="1.65" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+    <path d="M576 701V717Q576 727 566 727H326Q316 727 316 737V749" stroke="#08746a" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M316 749m-5 -7 5 7 5 -7" stroke="#08746a" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="596" y="729" font-size="17" fill="#08746a" text-anchor="start" font-weight="500">是，首帧、文档变更或尺寸变化</text>
+    </g>
+    <g id="layout">
+    <rect x="32" y="754" width="568" height="86" rx="12" fill="#ffffff" stroke="#bdced8"/>
+    <text x="316" y="792" font-size="20" fill="#173145" text-anchor="middle" font-weight="600">Luma 计算样式，建立布局树</text>
+    <text x="316" y="820" font-size="17" fill="#415e70" text-anchor="middle" font-weight="400">匹配最新 DOM 与 CSS 规则，提取尺寸、间距和排列方式</text>
+    <rect x="748" y="754" width="294" height="86" rx="12" fill="#ffffff" stroke="#bdced8"/>
+    <text x="895" y="792" font-size="20" fill="#173145" text-anchor="middle" font-weight="600">Skia 测量字宽</text>
+    <text x="895" y="820" font-size="17" fill="#415e70" text-anchor="middle" font-weight="400">缓存字宽，供换行计算使用</text>
+    <path d="M606 797H742" stroke="#486678" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M742 797m-7 -5 7 5 -7 5" stroke="#486678" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="674" y="784" font-size="16" fill="#415e70" text-anchor="middle" font-weight="400">测量文字</text>
+    <path d="M316 844V883" stroke="#486678" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M316 883m-5 -7 5 7 5 -7" stroke="#486678" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M895 844V883" stroke="#486678" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M895 883m-5 -7 5 7 5 -7" stroke="#486678" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="32" y="888" width="568" height="86" rx="12" fill="#ffffff" stroke="#bdced8"/>
+    <text x="316" y="926" font-size="20" fill="#173145" text-anchor="middle" font-weight="600">Taffy 计算布局</text>
+    <text x="316" y="954" font-size="17" fill="#415e70" text-anchor="middle" font-weight="400">按节点的父子关系和布局属性，计算相对坐标与宽高</text>
+    <rect x="748" y="888" width="294" height="86" rx="12" fill="#ffffff" stroke="#bdced8"/>
+    <text x="895" y="926" font-size="20" fill="#173145" text-anchor="middle" font-weight="600">Luma 计算换行</text>
+    <text x="895" y="954" font-size="17" fill="#415e70" text-anchor="middle" font-weight="400">按可用宽度测量文本块</text>
+    <path d="M606 916H742" stroke="#486678" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M742 916m-7 -5 7 5 -7 5" stroke="#486678" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="674" y="905" font-size="16" fill="#415e70" text-anchor="middle" font-weight="400">可用宽度</text>
+    <path d="M742 949H606" stroke="#486678" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M606 949m7 -5 -7 5 7 5" stroke="#486678" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="674" y="971" font-size="16" fill="#415e70" text-anchor="middle" font-weight="400">文本宽高</text>
+    <path d="M316 978V1017" stroke="#486678" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M316 1017m-5 -7 5 7 5 -7" stroke="#486678" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="32" y="1022" width="568" height="86" rx="12" fill="#ffffff" stroke="#bdced8"/>
+    <text x="316" y="1060" font-size="20" fill="#173145" text-anchor="middle" font-weight="600">Luma 把坐标转成绘制指令和点击区域</text>
+    <text x="316" y="1088" font-size="17" fill="#415e70" text-anchor="middle" font-weight="400">frame.drawings 用于绘制，frame.targets 用于命中测试</text>
+    <path d="M606 1065H742" stroke="#486678" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M742 1065m-7 -5 7 5 -7 5" stroke="#486678" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="674" y="1052" font-size="16" fill="#415e70" text-anchor="middle" font-weight="400">按钮宽度</text>
+    <rect x="748" y="1015" width="294" height="100" rx="12" fill="#eaf1f6" stroke="none"/>
+    <text x="765" y="1045" font-size="16" fill="#173145" text-anchor="start" font-weight="500">宽窗</text>
+    <rect x="814" y="1027" width="60" height="24" rx="5" fill="#215faa" stroke="none"/>
+    <text x="887" y="1045" font-size="16" fill="#173145" text-anchor="start" font-weight="500">120 px</text>
+    <text x="765" y="1078" font-size="16" fill="#173145" text-anchor="start" font-weight="500">窄窗</text>
+    <rect x="814" y="1060" width="160" height="24" rx="5" fill="#215faa" stroke="none"/>
+    <text x="981" y="1078" font-size="15" fill="#173145" text-anchor="start" font-weight="500">320 px</text>
+    <text x="895" y="1106" font-size="15" fill="#415e70" text-anchor="middle" font-weight="400">视口宽度 ≤ 480 px 时铺满内容区</text>
+    <path d="M316 1112V1152" stroke="#486678" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M316 1152m-5 -7 5 7 5 -7" stroke="#486678" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="316" cy="1123" r="4" fill="#486678"/>
+    </g>
+    <g id="present">
+    <rect x="32" y="1157" width="568" height="92" rx="12" fill="#e0f2ee" stroke="#a7d6ca"/>
+    <text x="316" y="1194" font-size="21" fill="#08746a" text-anchor="middle" font-weight="600">窗口刷新时，Skia 画出页面与工具栏</text>
+    <text x="316" y="1224" font-size="17" fill="#173145" text-anchor="middle" font-weight="400">按绘制指令画背景、边框、文字与图片</text>
+    <path d="M606 1203H742" stroke="#08746a" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M742 1203m-7 -5 7 5 -7 5" stroke="#08746a" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="674" y="1187" font-size="16" fill="#08746a" text-anchor="middle" font-weight="400">RGBA 像素</text>
+    <rect x="748" y="1157" width="364" height="92" rx="12" fill="#e0f2ee" stroke="#a7d6ca"/>
+    <text x="930" y="1194" font-size="21" fill="#08746a" text-anchor="middle" font-weight="600">SDL 显示新画面</text>
+    <text x="930" y="1224" font-size="17" fill="#173145" text-anchor="middle" font-weight="400">点击后从「保存」直接变为「完成」</text>
+    </g>
+  </g>
+</svg>

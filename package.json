@@ -1,6 +1,6 @@
 {
   "name": "luma-browser",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A small desktop browser for exploring how web pages load, run scripts and render.",
   "private": true,
   "type": "module",

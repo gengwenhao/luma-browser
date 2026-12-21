@@ -1,5 +1,6 @@
 """Offline release checks. No Git transfers, hosted builds or external writes."""
 
+import io
 import json
 import tempfile
 import unittest
@@ -134,6 +135,26 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'GITEE_TOKEN'):
                 api.gitee('/releases', method='POST', data={})
             request.assert_not_called()
+
+    def test_gitee_upload_has_a_readable_body_and_fixed_multipart_length(self):
+        api = object.__new__(hosting.Hosting)
+        api.gitee_token = 'example'
+        content = b'PK\x03\x04' + bytes(range(256)) * 1024
+        with patch.object(api, 'request') as send:
+            api.gitee('/releases/12/attach_files', method='POST', data={},
+                      files={'file': ('Luma.zip', io.BytesIO(content))})
+        call = send.call_args
+        request = hosting.requests.Request(url=call.args[0], **call.kwargs).prepare()
+        self.assertNotIn('example', request.url)
+        self.assertNotIn('Transfer-Encoding', request.headers)
+        self.assertTrue(request.headers['Content-Type'].startswith('multipart/form-data; boundary='))
+        self.assertTrue(callable(getattr(request.body, 'read', None)))
+        first = request.body.read(16384)
+        self.assertEqual(len(first), 16384)
+        body = first + request.body.read()
+        self.assertEqual(int(request.headers['Content-Length']), len(body))
+        self.assertIn(b'name="access_token"\r\n\r\nexample\r\n', body)
+        self.assertIn(b'name="file"; filename="Luma.zip"\r\n\r\n' + content + b'\r\n', body)
 
     def test_configured_gitee_environment_skips_keychain(self):
         with patch('hosting.subprocess.run') as read:

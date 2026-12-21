@@ -1,5 +1,6 @@
 """Authenticated requests stay on their respective hosts. Public downloads have no credentials."""
 
+import io
 import subprocess
 import sys
 import time
@@ -49,10 +50,17 @@ class Hosting:
         return self.request('https://api.github.com/repos/' + PROJECT + path, headers=self.headers, **kwargs)
 
     def gitee(self, path, **kwargs):
-        if 'data' in kwargs:
+        url = 'https://gitee.com/api/v5/repos/' + PROJECT + path
+        if 'data' in kwargs or 'files' in kwargs:
             require(self.gitee_token, 'GITEE_TOKEN is required to publish Gitee releases.')
-            kwargs['data'] = {**kwargs['data'], 'access_token': self.gitee_token}
-        return self.request('https://gitee.com/api/v5/repos/' + PROJECT + path, **kwargs)
+            kwargs['data'] = {**kwargs.get('data', {}), 'access_token': self.gitee_token}
+        if 'files' in kwargs:
+            # A multipart bytes body uses one socket write with the 20 s connect timeout.
+            # A file-like body lets urllib3 send smaller blocks with a known Content-Length.
+            form = requests.Request('POST', url, data=kwargs.pop('data'), files=kwargs.pop('files')).prepare()
+            kwargs['data'] = io.BytesIO(form.body)
+            kwargs['headers'] = {'Content-Type': form.headers['Content-Type']}
+        return self.request(url, **kwargs)
 
     @classmethod
     def check_gitee(cls, token):

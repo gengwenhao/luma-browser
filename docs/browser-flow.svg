@@ -87,15 +87,15 @@
     <path d="M948 463m-5 -7 5 7 5 -7" stroke="#7054a5" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="776" y="467" width="344" height="103" rx="10" fill="#ffffff" stroke="#cbd9e2"/>
     <text x="948" y="498" font-size="19" fill="#173145" text-anchor="middle" font-weight="600">page.resize() 使旧布局失效</text>
-    <text x="948" y="525" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">将上次布局的版本号设为 −1</text>
-    <text x="948" y="549" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">无需重新执行页面脚本</text>
+    <text x="948" y="525" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">派发 resize 事件</text>
+    <text x="948" y="549" font-size="16.5" fill="#415e70" text-anchor="middle" font-weight="400">脚本此时能读到新的视口尺寸</text>
     <path d="M948 574V583Q948 593 938 593H764Q754 593 754 603V610" stroke="#7054a5" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M754 610m-5 -7 5 7 5 -7" stroke="#7054a5" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
     </g>
     <g id="commit">
     <path d="M316 615H836L862 656L836 697H316L290 656Z" stroke="none" stroke-width="0" fill="#173145" stroke-linecap="round" stroke-linejoin="round"/>
-    <text x="576" y="650" font-size="22" fill="white" text-anchor="middle" font-weight="600">commit()  是否需要重新布局？</text>
-    <text x="576" y="679" font-size="17" fill="#d9e7ef" text-anchor="middle" font-weight="400">比较文档版本与上次布局记录的版本</text>
+    <text x="576" y="650" font-size="22" fill="white" text-anchor="middle" font-weight="600">commit()  是否需要提交画面？</text>
+    <text x="576" y="679" font-size="17" fill="#d9e7ef" text-anchor="middle" font-weight="400">检查文档或视口在上一帧之后有无变化</text>
     <path d="M868 656H916" stroke="#486678" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M916 656m-7 -5 7 5 -7 5" stroke="#486678" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
     <text x="893" y="642" font-size="16" fill="#415e70" text-anchor="middle" font-weight="400">否</text>

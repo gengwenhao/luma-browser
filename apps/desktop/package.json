@@ -17,6 +17,9 @@
   "dependencies": {
     "@kmamal/sdl": "0.11.13",
     "@luma/engine": "workspace:*",
-    "@napi-rs/canvas": "1.2.1"
+    "@napi-rs/canvas": "1.2.1",
+    "@napi-rs/keyring": "2.1.3",
+    "tough-cookie": "6.1.1",
+    "undici": "8.14.1"
   }
 }

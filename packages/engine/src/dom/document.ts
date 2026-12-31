@@ -1,3 +1,4 @@
+import { ElementTree } from './tree.ts'
 import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5'
 import { control, textOf, type Element } from './element.ts'
 import { selector } from './selectors.ts'
@@ -6,19 +7,16 @@ import type { CreateDocument, PageDocument } from './index.ts'
 export const createDocument: CreateDocument = html => new Document(html)
 
 // Keep one node per element. The JS engine only knows the corresponding number.
-class Document implements PageDocument {
+class Document extends ElementTree implements PageDocument {
   readonly body: Element
   readonly documentElement: Element
   title: string
-  readonly styles: string[] = []
-  readonly scripts: string[] = []
-  readonly #nodes = new Map<number, Element>()
   #nextId = 1
-  revision = 0
 
   constructor(html: string) {
+    super()
     const convert = (source: HTML.Element, depth = 0, parent?: Element): Element => {
-      if (depth > 128 || this.#nodes.size >= 12000) throw new Error('Document too complex')
+      if (depth > 128 || this.nodes.size >= 12000) throw new Error('Document too complex')
       const node: Element = {
         nodeId: this.#nextId++,
         tag: source.tagName,
@@ -26,7 +24,7 @@ class Document implements PageDocument {
         attrs: Object.fromEntries(source.attrs.map(attr => [attr.name, attr.value])),
         children: [],
       }
-      this.#nodes.set(node.nodeId, node)
+      this.nodes.set(node.nodeId, node)
       for (const child of source.childNodes) {
         if ('tagName' in child) node.children.push(convert(child, depth + 1, node))
         else if ('value' in child) node.children.push(child.value)
@@ -38,19 +36,11 @@ class Document implements PageDocument {
     const root = parse(html).childNodes.find((n): n is HTML.Element => 'tagName' in n)
     if (!root) throw new Error('Missing document element')
     this.documentElement = convert(root)
-    const elements = [...this.#nodes.values()]
+    const elements = [...this.nodes.values()]
     this.body = elements.find(node => node.tag === 'body')!
     if (!this.body) throw new Error('Only documents with a body are supported')
     const title = elements.find(node => node.tag === 'title')
     this.title = title ? textOf(title).replace(/\s+/g, ' ').trim().slice(0, 180) : ''
-  }
-
-  *#descendants(root: Element): Generator<Element> {
-    for (const child of root.children) {
-      if (typeof child === 'string') continue
-      yield child
-      yield* this.#descendants(child)
-    }
   }
 
   *#matches(query: string, scope?: Element) {
@@ -58,7 +48,7 @@ class Document implements PageDocument {
     if (!rule) return
     const root = scope ?? this.documentElement
     if (!scope && rule.matches(root)) yield root
-    for (const node of this.#descendants(root)) if (rule.matches(node)) yield node
+    for (const node of this.descendants(root)) if (rule.matches(node)) yield node
   }
 
   querySelector(query: string, scope?: Element) {
@@ -72,7 +62,7 @@ class Document implements PageDocument {
   createElement(name: string): Element {
     if (!/^[a-z][\w-]{0,80}$/i.test(name) || this.#nextId > 12000) throw new Error('Invalid or excessive element')
     const node: Element = { tag: name.toLowerCase(), nodeId: this.#nextId++, attrs: {}, children: [] }
-    this.#nodes.set(node.nodeId, node)
+    this.nodes.set(node.nodeId, node)
     return node
   }
 
@@ -135,69 +125,10 @@ class Document implements PageDocument {
     this.revision++
   }
 
-  elements() {
-    return this.#nodes.values()
-  }
-
-  // A script can move or clone entire subtrees, so resolve ownership from the live document.
-  #owner(node?: Element) {
-    if (!node || !['input', 'textarea', 'button'].includes(node.tag)) return
-    let ancestor = node.parent
-    let form: Element | undefined
-    while (ancestor && ancestor !== this.documentElement) {
-      if (!form && ancestor.tag === 'form') form = ancestor
-      ancestor = ancestor.parent
-    }
-    if (!ancestor) return
-    if (node.attrs.form !== undefined) {
-      if (!node.attrs.form) return
-      const explicit = this.getElementById(node.attrs.form)
-      return explicit?.tag === 'form' ? explicit : undefined
-    }
-    return form
-  }
-
-  hasForm(id: number) { return !!this.#owner(this.#nodes.get(id)) }
-
-  formURL(id: number, base: string) {
-    const form = this.#owner(this.#nodes.get(id))
-    if (!form || (form.attrs.method ?? 'get').toLowerCase() !== 'get') return
-    const url = new URL(form.attrs.action || base, base)
-    const query = new URLSearchParams()
-    const formId = form.attrs.id && this.getElementById(form.attrs.id) === form ? form.attrs.id : undefined
-    for (const node of this.#descendants(this.documentElement)) {
-      if (!node.attrs.name || 'disabled' in node.attrs) continue
-      if (node.attrs.form !== undefined ? node.attrs.form !== formId : this.#owner(node) !== form) continue
-      if (control(node) === 'text' || (node.tag === 'input' && node.attrs.type?.toLowerCase() === 'hidden') ||
-        (node.nodeId === id && control(node) === 'submit')) {
-        query.append(node.attrs.name, node.value ?? node.attrs.value ?? '')
-      }
-    }
-    url.search = query.toString()
-    return url
-  }
-
-  getElementById(id: string) {
-    if (!id) return null
-    if (this.documentElement.attrs.id === id) return this.documentElement
-    for (const node of this.#descendants(this.documentElement)) if (node.attrs.id === id) return node
-    return null
-  }
-
-  node(id: number) {
-    const item = this.#nodes.get(id)
-    if (!item) throw new Error('Unknown node')
-    return item
-  }
-
   setText(id: number, value: string) {
     const target = this.node(id)
-    const detach = (child: Element | string) => {
-      if (typeof child === 'string') return
-      this.#nodes.delete(child.nodeId)
-      child.children.forEach(detach)
-    }
-    target.children.forEach(detach)
+    // Existing wrappers, observers and a dispatch in progress may still reference a detached subtree.
+    for (const child of target.children) if (typeof child !== 'string') child.parent = undefined
     target.children = value ? [value] : []
     this.revision++
   }

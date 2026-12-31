@@ -3,11 +3,11 @@ import { control, type Element } from '../dom/index.ts'
 import {
   AlignItems, Display, FlexDirection, FlexWrap, JustifyContent, loadTaffy, Style, TaffyTree, type StylePropertyValues,
 } from 'taffy-layout'
-import { px, type Props, type styleSheet } from './style.ts'
+import { px, type Props } from './style.ts'
 import type { MeasureText } from './text.ts'
 import { paragraph, typography, type Run } from './inline.ts'
 import { border, boxStyle, sides } from './taffy.ts'
-import type { Box, Clip, Drawing, Frame, Rect } from './frame.ts'
+import { isTarget, type Box, type Clip, type Drawing, type Frame, type Rect } from './frame.ts'
 
 await loadTaffy()
 
@@ -43,12 +43,11 @@ function imageSize(props: StylePropertyValues, node: Element, image?: Image) {
   if (!props.aspectRatio && height && height > 0 && height <= 16384) props.height ??= height
 }
 
-export function layout(body: Element, width: number, styles: ReturnType<ReturnType<typeof styleSheet>>,
-  images: ReadonlyMap<string, Image>, measureText: MeasureText, height = 0): Frame {
+export function createLayoutTree(body: Element, styles: (node: Element, parent: Props) => Props,
+  images: ReadonlyMap<string, Image>, measureText: MeasureText) {
   const root = body.parent ? styles(body.parent, {}) : {}
   const tree = new TaffyTree()
-  const drawings: Drawing[] = []
-  const boxes: Box[] = []
+  let drawings: Drawing[], boxes: Box[]
 
   function branch(props: StylePropertyValues, children: Branch[] = [], measure?: Measure): Branch {
     const style = new Style(props)
@@ -61,6 +60,12 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
 
   function build(node: Element, css: Props): Branch {
     const props = boxStyle(css)
+    // Adjacent table cells still form a row when their tr is styled as a block.
+    const blockRow = node.tag === 'tr' && css.display === 'block'
+    if (blockRow) {
+      props.display = Display.Flex
+      props.alignItems = AlignItems.FlexStart
+    }
     if (node.tag === 'button' && css.height && props.display === Display.Block) {
       props.display = Display.Flex
       props.flexDirection = FlexDirection.Column
@@ -90,7 +95,9 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
     let row: Branch[] = []
     function flushText(joinRow = false) {
       if (runs.some(run => run.br || run.text.trim())) {
-        const measure = paragraph(runs, measureText, css['text-align'])
+        const legacyBox = /^-webkit-(?:inline-)?box$/.test(css.display ?? '') && css['-webkit-box-orient'] === 'vertical'
+        const limit = Number(css['line-clamp'] ?? (legacyBox ? css['-webkit-line-clamp'] : undefined))
+        const measure = paragraph(runs, measureText, css['text-align'], Number.isInteger(limit) && limit > 0 ? limit : Infinity)
         const text = { ...branch({ display: Display.Block }, [], measure), measure }
         if (row.length || joinRow) row.push(text)
         else children.push(text)
@@ -113,6 +120,7 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
       if (hidden.has(child.tag) || 'hidden' in child.attrs ||
           child.tag === 'dialog' && !('open' in child.attrs) || child.tag === 'input' && !control(child) && child.attrs.type !== 'password') return
       const style = styles(child, inherited)
+      if (blockRow && (child.tag === 'td' || child.tag === 'th')) style.flex = 'none'
       if (style.display === 'none') return
       if (style.display === 'contents') {
         for (const part of child.children) visit(part, style, owner)
@@ -166,9 +174,15 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
     const opacity = inheritedOpacity * (Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1)
     if (!opacity || item.css?.visibility === 'hidden') return
     const rect = tree.getLayout(item.id)
-    const x = originX + rect.x, y = originY + rect.y
+    let x = originX + rect.x, y = originY + rect.y
     const { width, height } = rect
     const { node, css, image, measure } = item
+    const translate = /^translate([XY]?)\(\s*([^ ,]+)(?:\s*,\s*([^ ]+))?\s*\)$/i.exec(css?.transform ?? '')
+    if (translate) {
+      const vertical = translate[1]?.toLowerCase() === 'y'
+      if (!vertical) x += px(translate[2], 0, width)
+      y += px(vertical ? translate[2] : translate[3], 0, height)
+    }
     let content: Rect | undefined
     if (image || node?.tag === 'textarea') {
       const left = rect.paddingLeft + rect.borderLeft
@@ -177,11 +191,16 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
         width: Math.max(0, width - left - rect.paddingRight - rect.borderRight),
         height: Math.max(0, height - top - rect.paddingBottom - rect.borderBottom) }
     }
+    const clientWidth = Math.max(0, width - rect.borderLeft - rect.borderRight)
+    const clientHeight = Math.max(0, height - rect.borderTop - rect.borderBottom)
+    const contentWidth = Math.max(0, clientWidth - rect.paddingLeft - rect.paddingRight)
+    const contentHeight = Math.max(0, clientHeight - rect.paddingTop - rect.paddingBottom)
     rect.free()
     if (node && css) {
       const radius = Math.max(0, Math.min(width / 2, height / 2, px(css['border-radius']?.split(' ')[0], 0, width)))
       const background = css['background-color']
       const box: Box = {
+        metrics: { clientWidth, clientHeight, contentWidth, contentHeight },
         node, x, y, width, height, clip, radius, image, content, color: css.color, opacity,
         objectFit: css['object-fit'], shadow: css['box-shadow'], fill: css.fill, inert: css['pointer-events'] === 'none',
         field: node.tag === 'textarea' || control(node) === 'text' || node.tag === 'input' && node.attrs.type === 'password',
@@ -210,10 +229,23 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
     for (const child of item.children) emit(child, x, y, clip, opacity)
   }
 
+  let viewport: Branch | undefined
   try {
     const style = styles(body, root)
     if (style.display !== 'none' && !('hidden' in body.attrs)) {
-      const viewport = branch({ display: Display.Block, width, height: height || 'auto' }, [build(body, style)])
+      viewport = branch({ display: Display.Block }, [build(body, style)])
+    }
+  } catch (error) {
+    tree.free()
+    throw error
+  }
+
+  function compute(width: number, height: number): Frame {
+    drawings = []
+    boxes = []
+    if (viewport) {
+      const style = new Style({ display: Display.Block, width, height: height || 'auto' })
+      try { tree.setStyle(viewport.id, style) } finally { style.free() }
       tree.computeLayoutWithMeasure(viewport.id, { width, height: height || 'max-content' },
         (known, space, _id, measure: Measure, style) => {
           style.free()
@@ -223,11 +255,11 @@ export function layout(body: Element, width: number, styles: ReturnType<ReturnTy
         })
       emit(viewport, 0, 0)
     }
-  } finally { tree.free() }
-  const targets = boxes.filter(({ node, inert }) => !inert && !('disabled' in node.attrs) &&
-    (node.tag === 'a' || node.tag === 'button' || node.tag === 'summary' || control(node) === 'text' || control(node) === 'submit'))
-  let extent = 0
-  for (const box of boxes) if (!box.clip) extent = Math.max(extent, box.y + box.height)
-  const background = root['background-color'] ?? boxes[0]?.background
-  return { drawings, boxes, height: extent, targets, background: background?.includes('gradient(') ? undefined : background }
+    const targets = boxes.filter(isTarget)
+    let extent = 0
+    for (const box of boxes) if (!box.clip) extent = Math.max(extent, box.y + box.height)
+    const background = root['background-color'] ?? boxes[0]?.background
+    return { drawings, boxes, height: extent, targets, background: background?.includes('gradient(') ? undefined : background }
+  }
+  return { compute, dispose: () => tree.free() }
 }

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1200" viewBox="0 0 1600 1000">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#f5f8ff"/><stop offset=".48" stop-color="#f9faff"/><stop offset="1" stop-color="#d1e2ff"/>
+    </linearGradient>
+    <radialGradient id="haze">
+      <stop stop-color="#c8eaff"/><stop offset="1" stop-color="#dcf0ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#f7ddff"/><stop offset="1" stop-color="#eddcff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mist" x1=".1" y1=".5" x2=".98" y2=".3">
+      <stop stop-color="#cbeaff"/><stop offset=".4" stop-color="#e4eaff"/><stop offset=".67" stop-color="#dedaff"/><stop offset="1" stop-color="#f1ddff"/>
+    </linearGradient>
+    <linearGradient id="ice" x1=".32" y1=".04" x2=".42" y2="1">
+      <stop stop-color="#b2f3ff"/><stop offset=".4" stop-color="#83c9ff"/><stop offset=".85" stop-color="#90a7ff"/><stop offset="1" stop-color="#bbc2ff"/>
+    </linearGradient>
+    <linearGradient id="blue" x1=".08" y1=".3" x2=".93" y2=".76">
+      <stop stop-color="#64dbff"/><stop offset=".23" stop-color="#65adff"/><stop offset=".7" stop-color="#736aff"/><stop offset="1" stop-color="#b18dff"/>
+    </linearGradient>
+    <linearGradient id="iris" x1=".58" y1="1" x2=".97" y2=".16">
+      <stop stop-color="#7065f6"/><stop offset=".33" stop-color="#848bff"/><stop offset=".8" stop-color="#c2b1ff"/><stop offset="1" stop-color="#e9ccff"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".3" y1="0" x2=".5" y2="1">
+      <stop stop-color="white" stop-opacity=".85"/><stop offset=".88" stop-color="#d1cdff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".3" y1=".65" x2=".64" y2=".18">
+      <stop stop-color="#434ad8"/><stop offset=".45" stop-color="#6963f4"/><stop offset="1" stop-color="#b491ff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1600V1000H0Z"/>
+  <ellipse fill="url(#haze)" cx="16" cy="497" rx="690" ry="680"/>
+  <ellipse fill="url(#glow)" cx="1610" cy="520" rx="725" ry="650"/>
+  <path fill="url(#mist)" d="M0 526C470 620 610 994 1210 714C1420 618 1460 518 1600 456V1000H0Z"/>
+  <path fill="url(#rim)" d="M0 527C470 621 610 995 1210 715C1420 619 1460 519 1600 457V890H0Z"/>
+  <path fill="url(#ice)" d="M0 598C284 632 428 858 818 858C1210 858 1292 626 1600 630V1000H0Z"/>
+  <path fill="url(#rim)" d="M0 598C284 632 428 858 818 858C1210 858 1292 626 1600 630C1244 722 1100 988 766 975C388 958 290 675 0 634Z"/>
+  <path fill="url(#iris)" d="M150 1000C833 943 950 922 1240 721C1362 636 1461 574 1600 551V1000Z"/>
+  <path fill="url(#rim)" d="M150 1000C833 943 950 922 1240 721C1362 636 1461 574 1600 551C1361 606 1214 886 949 1000Z"/>
+  <path fill="url(#blue)" d="M0 699C384 710 554 936 1026 973L1192 1000H0Z"/>
+  <path fill="url(#fold)" d="M1600 696C1288 726 1145 1080 608 1000H1600Z"/>
+  <path fill="url(#rim)" opacity=".58" d="M1600 696C1288 726 1145 1080 608 1000H1089C1344 960 1498 754 1600 734Z"/>
+</svg>

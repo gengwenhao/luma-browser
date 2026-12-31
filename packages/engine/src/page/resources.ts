@@ -8,6 +8,7 @@ export async function collectResources(doc: PageDocument, loader?: NetworkDocume
   const bases: string[] = []
   const scripts: Promise<string>[] = []
   const deferred: Promise<string>[] = []
+  const moduleSlots = new Set<number>()
   for (const node of doc.elements()) {
     const { tag, attrs } = node
     if (tag === 'img' && attrs.src) images.add(attrs.src)
@@ -21,20 +22,24 @@ export async function collectResources(doc: PageDocument, loader?: NetworkDocume
       bases.push(attrs.href)
       styles.push(loader.text(attrs.href, 'style'))
     }
-    if (tag !== 'script' || !['', 'text/javascript', 'application/javascript'].includes(
-      (attrs.type ?? '').trim().toLowerCase())) continue
+    const type = (attrs.type ?? '').trim().toLowerCase()
+    if (tag !== 'script' || !['', 'text/javascript', 'application/javascript', 'module'].includes(type)) continue
     if (scripts.length + deferred.length >= 32) continue
-    if (!('src' in attrs)) scripts.push(Promise.resolve(textOf(node)))
-    else if (loader && attrs.src) {
-      const queue = 'defer' in attrs ? deferred : scripts
-      queue.push(loader.text(attrs.src, 'script'))
-    }
+    if ('src' in attrs && (!loader || !attrs.src)) continue
+    const queue = type === 'module' || (attrs.src && 'defer' in attrs) ? deferred : scripts
+    if (type === 'module') moduleSlots.add(queue.length)
+    queue.push(attrs.src && loader ? loader.text(attrs.src, 'script') : Promise.resolve(textOf(node)))
   }
   const [css, js, pictures] = await Promise.all([
     Promise.all(styles), Promise.all([...scripts, ...deferred]), loader?.pictures([...images]),
   ])
   doc.styles.push(...css.filter(Boolean))
-  doc.scripts.push(...js.filter(Boolean))
+  const modules = new Set<number>()
+  js.forEach((source, index) => {
+    if (!source) return
+    if (moduleSlots.has(index - scripts.length)) modules.add(doc.scripts.length)
+    doc.scripts.push(source)
+  })
   loader?.signal.throwIfAborted()
-  return { pictures, styleBases: bases.filter((_, i) => css[i]) }
+  return { pictures, styleBases: bases.filter((_, i) => css[i]), modules }
 }

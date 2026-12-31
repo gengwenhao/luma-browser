@@ -1,32 +1,9 @@
-import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-
-const require = createRequire(new URL('../../apps/desktop/package.json', import.meta.url))
-const { createCanvas, Path2D } = require('@napi-rs/canvas')
+import { appIcon } from '../../apps/desktop/src/mark.ts'
 
 function icon(size) {
-  const canvas = createCanvas(size, size)
-  const ctx = canvas.getContext('2d')
-  ctx.scale(size / 128, size / 128)
-  const sky = ctx.createLinearGradient(0, 0, 0, 128)
-  sky.addColorStop(0, '#ffffff')
-  sky.addColorStop(1, '#def1ef')
-  ctx.fillStyle = sky
-  ctx.beginPath()
-  ctx.roundRect(6, 6, 116, 116, 27)
-  ctx.fill()
-  ctx.translate(64, 69)
-  ctx.scale(4.3, 4.3)
-  ctx.fillStyle = '#efa458'
-  ctx.beginPath()
-  ctx.arc(0, -3, 7, Math.PI, 2 * Math.PI)
-  ctx.fill()
-  ctx.strokeStyle = '#187771'
-  ctx.lineWidth = 2.5
-  ctx.lineCap = 'round'
-  ctx.stroke(new Path2D('M-9 1Q-5 -1 0 1T9 1 M-7 6Q-4 5 0 6T7 6'))
-  return canvas.toBuffer('image/png')
+  return appIcon(size).toBuffer('image/png')
 }
 
 export function iconset(dir) {

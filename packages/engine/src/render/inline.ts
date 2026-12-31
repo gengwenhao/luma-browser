@@ -22,7 +22,7 @@ type Fragment = ReturnType<typeof typography> & {
 
 // Taffy asks for min-content, max-content and constrained sizes before choosing the final width.
 // Shape each token once so every measurement and the final drawing share the same advances.
-export function paragraph(runs: Run[], measureText: MeasureText, align?: string) {
+export function paragraph(runs: Run[], measureText: MeasureText, align?: string, maxLines = Infinity) {
   const tokens = runs.flatMap(run => {
     const face = typography(run.css)
     const content = run.text.replace(/[ \n\r\t\f]+/g, ' ')
@@ -38,8 +38,31 @@ export function paragraph(runs: Run[], measureText: MeasureText, align?: string)
   return (width: number) => {
     const fragments: Fragment[] = []
     let used = 0, widest = 0, y = 0, height = 0, space = 0
-    let start = 0
+    let start = 0, lines = 0
+    function ellipsis() {
+      // Trim only the final visible line. Its fragments also define the clickable area.
+      while (fragments.length > start) {
+        const last = fragments.at(-1)!
+        const measure = (text: string) => measureText(text, last.font, last.spacing)
+        if (last.x + measure('…') > width && fragments.length > start + 1) {
+          fragments.pop()
+          continue
+        }
+        const chars = Array.from(last.text)
+        let lo = 0, hi = chars.length
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2)
+          if (last.x + measure(chars.slice(0, mid).join('') + '…') <= width) lo = mid
+          else hi = mid - 1
+        }
+        last.text = chars.slice(0, lo).join('').trimEnd() + '…'
+        last.width = measure(last.text)
+        used = last.x + last.width
+        break
+      }
+    }
     function finish() {
+      lines++
       const spare = Number.isFinite(width) ? Math.max(0, width - used) : 0
       const shift = align === 'center' ? spare / 2 : align === 'right' ? spare : 0
       for (let i = start; i < fragments.length; i++) {
@@ -55,12 +78,16 @@ export function paragraph(runs: Run[], measureText: MeasureText, align?: string)
     for (const { text, face, left, right, width: advance, owner } of tokens) {
       if (text === '\n') {
         height ||= face.height
+        if (lines + 1 === maxLines) { ellipsis(); break }
         finish()
         continue
       }
       if (text === ' ') { if (used) space = advance; continue }
       if (!text) continue
-      if (used && used + space + left + advance > width + 0.5 && !/^[，。！？、；：」）]/u.test(text)) finish()
+      if (used && used + space + left + advance > width + 0.5 && !/^[，。！？、；：」）]/u.test(text)) {
+        if (lines + 1 === maxLines) { ellipsis(); break }
+        finish()
+      }
       used += left
       const last = fragments.at(-1)
       if (fragments.length > start && last && last.owner === owner && last.font === face.font &&

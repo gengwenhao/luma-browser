@@ -237,3 +237,25 @@ test('linear gradients paint a rounded border, padding box and multicolor surfac
   assert.ok(rgb(50, 60)[1]! > 240)
   assert.ok(rgb(50, 60)[0]! < 16)
 })
+
+test('block table rows keep adjacent links in two columns with grouped CSS lengths', async t => {
+  const page = await openPage(`<style>
+    :root { --container: 608px; --gap: 16px }
+    body { margin: 8px }
+    tr { display: block; height: 40px; margin-bottom: 9px }
+    td { flex: 1; padding: 0 }
+    td:first-child { padding-right: calc(var(--gap) / 2); padding-left: 0 }
+    td:last-child { padding-left: 8px }
+    a { display: inline-flex; box-sizing: content-box; padding: 13px 12px; height: 14px;
+        width: calc(((var(--container) - var(--gap)) / 2) - 24px); margin-bottom: -10px }
+    </style><table><tr><td><a>Alpha</a></td><td><a>Beta</a></td></tr>
+    <tr><td><a>Gamma</a></td><td><a>Delta</a></td></tr></table>`, 1000)
+  t.after(page.close)
+  const bounds = () => page.frame.targets.map(({ x, y, width, height }) => [x, y, width, height])
+  const expected = [[8, 8, 296, 40], [320, 8, 296, 40], [8, 57, 296, 40], [320, 57, 296, 40]]
+  assert.deepEqual(bounds(), expected)
+  page.resize(800)
+  assert.deepEqual(bounds(), expected)
+  assert.equal(page.hitTest(330, 65), page.frame.targets[3]!.node)
+  assert.equal(page.hitTest(330, 50), undefined)
+})

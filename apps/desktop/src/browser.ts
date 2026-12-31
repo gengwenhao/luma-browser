@@ -1,19 +1,36 @@
 import { createCanvas } from '@napi-rs/canvas'
 import {
-  control, defaultEngine, font, InsecureRedirect, paint, redirectURL, typedURL, webURL,
-  type AgentMode, type Engine, type Page,
+  control, defaultEngine, FileResponse, font, InsecureRedirect, paint, redirectURL, typedURL, webURL,
+  type AgentMode, type Engine, type NavigationOptions, type Page,
 } from '@luma/engine'
+import { Find } from './find.ts'
 import { Editor } from './editor.ts'
-import { home, loadArticle } from './library.ts'
-import { barHeight, commandAt, inAddress, toolbar, type Action } from './toolbar.ts'
+import { home, loadArticle, startPage } from './library.ts'
+import { barHeight, commandAt, inAddress, statusNotice, toolbar, type Action } from './toolbar.ts'
+import { tabHeight, type TabStrip } from './tabs.ts'
 import { redirectNotice } from './redirect.ts'
+
+const levels = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
+export type TabState = { history: string[]; index: number; scroll: number; zoom: number }
+
+export function addressInput(input: string, forceSearch = false) {
+  const value = input.trim()
+  if (!value || !forceSearch && (/^[a-z][a-z0-9+.-]*:|^localhost\b|^\[/i.test(value) ||
+    (!/\s/.test(value) && /[.。/@]/.test(value)))) return value
+  return 'https://www.baidu.com/s?' + new URLSearchParams({ wd: value })
+}
 
 export class Browser {
   page: Page
   width: number
   height: number
   scroll = 0
-  #history = [home]
+  zoom = 100
+  find?: Find
+  onVisit?: (url: string, title: string) => void
+  onDownload?: (file: FileResponse) => void
+  onNewTab?: (url: string) => void
+  #history: string[]
   #index = 0
   editor?: Editor
   onUpdate?: () => void
@@ -27,7 +44,8 @@ export class Browser {
   readonly #agentMode: AgentMode
   readonly #engine: Engine
 
-  private constructor(page: Page, width: number, height: number, agentMode: AgentMode, engine: Engine) {
+  private constructor(page: Page, width: number, height: number, agentMode: AgentMode, engine: Engine, initial: string) {
+    this.#history = [initial]
     this.#agentMode = agentMode
     this.#engine = engine
     this.page = page
@@ -36,25 +54,53 @@ export class Browser {
     this.#connect()
   }
 
-  static async start(width: number, height: number, agentMode: AgentMode = 'desktop', engine: Engine = defaultEngine) {
-    return new Browser(await loadArticle(home, width, engine), width, height, agentMode, engine)
+  static async start(width: number, height: number, agentMode: AgentMode = 'desktop',
+    engine: Engine = defaultEngine, initial = home) {
+    const page = await loadArticle(initial, width, engine, Math.max(1, height - barHeight))
+    return new Browser(page, width, height, agentMode, engine, initial)
   }
 
+  get scale() { return this.zoom / 100 }
+  get viewportWidth() { return Math.max(1, Math.round(this.width / this.scale)) }
+  get viewportHeight() { return Math.max(1, Math.round((this.height - barHeight) / this.scale)) }
+  get password() {
+    const id = this.editor?.fieldId
+    return !!id && this.page.doc.node(id).attrs.type?.toLowerCase() === 'password'
+  }
   get title() { return this.page.doc.title }
   get address() { return this.#history[this.#index]! }
   get loading() { return !!this.#request }
 
-  focusAddress() {
-    this.cancel()
-    this.editor = new Editor(this.address)
+  snapshot(): TabState {
+    return { history: this.#history.slice(), index: this.#index, scroll: this.scroll, zoom: this.zoom }
   }
 
-  edit(key: string, text = '') {
+  async restore(state: TabState) {
+    const previous = this.page
+    this.zoom = state.zoom
+    this.resize(this.width, this.height)
+    await this.open(state.history[state.index]!)
+    // If loading failed, don't associate an unrelated address with the current document.
+    if (this.page === previous || this.#closed || this.#redirect) return
+    const address = this.address
+    this.#history = state.history.slice()
+    this.#record(address, state.index)
+    this.scrollBy(state.scroll - this.scroll)
+  }
+
+  focusAddress(search = false) {
+    this.cancel()
+    this.editor = new Editor(search ? '? ' : this.address === startPage ? '' : this.address)
+    if (search) this.editor.key('end')
+  }
+
+  edit(key: string, text = '', shift = false) {
     const editor = this.editor
     if (!editor) return
+    if (!this.loading) this.status = ''
     const before = editor.text
     if (key === 'insert') editor.insert(text)
-    else editor.key(key)
+    else editor.key(key, shift)
     if (editor.fieldId && before !== editor.text) this.page.input(editor.fieldId, editor.text)
   }
 
@@ -68,7 +114,13 @@ export class Browser {
   async enter() {
     if (!this.editor) return
     if (this.editor.fieldId) return this.#submit(this.editor.fieldId)
-    return this.open(this.editor.text)
+    const url = this.typedAddress()
+    if (url) await this.open(url)
+  }
+
+  typedAddress() {
+    const value = this.editor?.text.trim() ?? ''
+    return value.startsWith('?') ? addressInput(value.slice(1), true) : addressInput(value)
   }
 
   async open(input: string) {
@@ -84,19 +136,29 @@ export class Browser {
 
   async #submit(id: number, fromButton = false) {
     try {
-      const url = this.page.doc.formURL(id, this.address) ?? this.page.searchURL?.(id)
-      if (!url && fromButton && !this.page.doc.hasForm(id)) return
-      if (!url || url.origin !== new URL(this.address).origin) {
-        this.status = '仅支持向当前网站提交 GET 表单'
+      if (this.address === startPage) {
+        const value = this.page.doc.getElementById('query')?.value?.trim()
+        if (value) return this.open(addressInput(value))
         return
       }
-      return this.#navigate(webURL(url.href).href)
+      const form = this.page.doc.submission(id, this.address)
+      const url = form?.url ?? this.page.searchURL?.(id)
+      if (!url && fromButton && !this.page.doc.hasForm(id)) return
+      if (!url || url.origin !== new URL(this.address).origin) {
+        this.status = '仅支持向当前网站提交 GET 或 POST 表单'
+        return
+      }
+      if (form?.body && url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+        this.status = '提交表单需要 HTTPS 连接'
+        return
+      }
+      return this.#navigate(webURL(url.href).href, undefined, { body: form?.body })
     } catch {
       this.status = '无效的表单地址'
     }
   }
 
-  get maxScroll() { return Math.max(0, this.page.frame.height + barHeight - this.height) }
+  get maxScroll() { return Math.max(0, this.page.frame.height - this.viewportHeight) }
 
   can(action: Action) {
     if (action === 'back') return this.#index > 0
@@ -106,13 +168,14 @@ export class Browser {
 
   async go(action: Action) {
     if (!this.can(action)) return
-    if (action === 'home' && this.address !== home) return this.#navigate(home)
+    if (action === 'home') return this.open(this.#history[0]!)
     const index = this.#index + (action === 'back' ? -1 : action === 'forward' ? 1 : 0)
     return this.#navigate(this.#history[index]!, index)
   }
 
   #scrollToFragment(address: string) {
     this.scroll = 0
+    this.page.setScroll?.(0)
     const hash = new URL(address).hash.slice(1)
     if (!hash) return
     let id: string
@@ -121,10 +184,15 @@ export class Browser {
     if (target) this.scrollBy(target.y)
   }
 
-  async #navigate(address: string, index?: number, scriptSource?: string) {
+  async saveLink(address: string) {
+    if (!this.onDownload) return
+    return this.#navigate(webURL(address).href, undefined, { download: 'save' })
+  }
+
+  async #navigate(address: string, index?: number, options: NavigationOptions = {}) {
     if (this.#closed) return
     this.cancel()
-    if (this.page.address && address.split('#')[0] === this.address.split('#')[0] &&
+    if (!options.body && !options.download && this.page.address && address.split('#')[0] === this.address.split('#')[0] &&
         (address !== this.address || index === undefined && address.includes('#'))) {
       if (address !== this.address) this.#record(address, index)
       this.page.setFragment(new URL(address).hash)
@@ -135,15 +203,25 @@ export class Browser {
     let next: Page
     let redirect: URL | undefined
     try {
-      if (scriptSource) redirectURL(address, scriptSource)
+      if (options.source) redirectURL(address, options.source)
       if (address.startsWith('luma://')) {
-        next = await loadArticle(address, this.width, this.#engine)
+        next = await loadArticle(address, this.viewportWidth, this.#engine, this.viewportHeight)
       } else {
         this.status = '正在打开 ' + new URL(address).host + '…'
-        next = await this.#engine.openURL(address, this.width, this.height - barHeight, request.signal, this.#agentMode)
+        next = await this.#engine.openURL(address, this.viewportWidth, this.viewportHeight, request.signal, this.#agentMode, {
+          source: this.page.address, download: this.onDownload && !options.source ? 'auto' : undefined, ...options,
+        })
         address = next.address ?? address
       }
     } catch (error) {
+      if (error instanceof FileResponse) {
+        if (request.signal.aborted) return error.response.body?.cancel()
+        this.#request = undefined
+        this.status = ''
+        if (this.onDownload) this.onDownload(error)
+        else await error.response.body?.cancel()
+        return
+      }
       if (request.signal.aborted) return
       if (!(error instanceof InsecureRedirect)) {
         this.status = error instanceof Error && error.name === 'TimeoutError' ? '连接超时，请重试'
@@ -152,8 +230,8 @@ export class Browser {
         return
       }
       redirect = error.target
-      if (scriptSource) address = scriptSource
-      next = await redirectNotice(redirect, this.width, this.#engine)
+      if (options.source) address = options.source
+      next = await redirectNotice(redirect, this.viewportWidth, this.#engine)
     }
     if (request.signal.aborted) {
       next.close()
@@ -163,9 +241,11 @@ export class Browser {
     this.status = ''
     this.#record(address, index)
     this.page.close()
-    next.resize(this.width, next.address ? this.height - barHeight : 0)
+    this.find = undefined
+    next.resize(this.viewportWidth, this.viewportHeight)
     this.page = next
     this.#redirect = redirect
+    if (!redirect && address !== startPage) this.onVisit?.(address, this.title)
     this.#connect()
     this.#scrollToFragment(address)
     this.#hover = undefined
@@ -189,10 +269,11 @@ export class Browser {
     }
     this.page.onHistory = (url, replace) => {
       this.#record(url, replace ? this.#index : undefined)
+      this.onVisit?.(url, this.title)
       if (new URL(url).hash) this.#scrollToFragment(url)
     }
     this.page.onNavigate = ({ address, replace }) => {
-      const request = this.#navigate(address, replace ? this.#index : undefined, this.address)
+      const request = this.#navigate(address, replace ? this.#index : undefined, { source: this.address })
       this.onUpdate?.()
       void request.then(() => this.onUpdate?.())
     }
@@ -211,21 +292,47 @@ export class Browser {
   resize(width: number, height: number) {
     this.width = width
     this.height = height
-    this.page.resize(width, this.page.address ? height - barHeight : 0)
+    this.page.resize(this.viewportWidth, this.viewportHeight)
     this.#checkFocus()
     this.scrollBy(0)
   }
 
+  changeZoom(step: -1 | 0 | 1) {
+    const next = step ? levels[levels.indexOf(this.zoom) + step] : 100
+    if (!next || next === this.zoom) return
+    this.zoom = next
+    this.resize(this.width, this.height)
+  }
+
+  search(query: string, step = 0) {
+    this.find ??= new Find()
+    const match = this.find.select(this.page.frame, query, step)
+    if (match && (match.y < this.scroll + 54 / this.scale || match.y + match.height > this.scroll + this.viewportHeight)) {
+      this.scrollBy(match.y - this.scroll - this.viewportHeight / 2)
+    }
+  }
+
   scrollBy(dy: number) {
     this.scroll = Math.min(this.maxScroll, Math.max(this.scroll + dy, 0))
+    this.page.setScroll?.(this.scroll)
     this.#hover = undefined
   }
 
-  #pageY(y: number) { return y - barHeight + this.scroll }
+  #pageY(y: number) { return (y - barHeight) / this.scale + this.scroll }
+
+  linkAt(x: number, y: number) {
+    if (y < barHeight) return
+    let node = this.page.hitTest(x / this.scale, this.#pageY(y))
+    while (node && node.tag !== 'a') node = node.parent
+    const href = node?.attrs.href
+    if (!href) return
+    if (this.address.startsWith('luma://') && href.startsWith('luma://')) return href
+    try { return webURL(href, this.address).href } catch { return }
+  }
 
   point(x: number, y: number) {
-    const action = commandAt(x, y)
-    const node = y >= barHeight ? this.page.hitTest(x, this.#pageY(y)) : undefined
+    const action = commandAt(this.width, x, y)
+    const node = y >= barHeight ? this.page.hitTest(x / this.scale, this.#pageY(y)) : undefined
     const next = y < barHeight ? (action && this.can(action) ? action : undefined)
       : node?.nodeId
     const changed = next !== this.#hover
@@ -238,16 +345,19 @@ export class Browser {
     this.#addressPressed = inAddress(this.width, x, y)
     this.editor = undefined
     if (!this.loading) this.status = ''
-    this.#pressed = commandAt(x, y)
-    this.page.pointerDown(x, y < barHeight ? -1 : this.#pageY(y))
+    this.#pressed = commandAt(this.width, x, y)
+    this.page.pointerDown(x / this.scale, y < barHeight ? -1 : this.#pageY(y))
   }
 
   async up(x: number, y: number) {
     const action = this.#pressed
     this.#pressed = undefined
     if (this.#addressPressed && inAddress(this.width, x, y)) return this.focusAddress()
-    if (action && action === commandAt(x, y)) return this.go(action)
-    const node = this.page.pointerUp(x, y < barHeight ? -1 : this.#pageY(y))
+    if (action && action === commandAt(this.width, x, y)) {
+      if (action === 'reload' && this.loading) return this.cancel()
+      return this.go(action)
+    }
+    const node = this.page.pointerUp(x / this.scale, y < barHeight ? -1 : this.#pageY(y))
     if (this.#redirect && node?.tag === 'button') {
       if (node.attrs.id === 'back') return this.go('back')
       if (node.attrs.id === 'continue') return this.#navigate(this.#redirect.href, this.#index)
@@ -256,7 +366,12 @@ export class Browser {
       const href = node.attrs.href
       if (this.address.startsWith('luma://')) return this.open(href)
       try {
-        return this.#navigate(webURL(href, this.address).href)
+        const url = webURL(href, this.address).href
+        if (this.onDownload && 'download' in node.attrs && new URL(url).origin === new URL(this.address).origin) {
+          return this.saveLink(url)
+        }
+        if (this.onNewTab && node.attrs.target?.toLowerCase() === '_blank') return this.onNewTab(url)
+        return this.#navigate(url)
       } catch {
         this.status = '暂不支持这种链接'
       }
@@ -269,17 +384,22 @@ export class Browser {
     this.scrollBy(0)
   }
 
-  draw(pixelWidth = this.width, pixelHeight = this.height) {
+  draw(pixelWidth = this.width, pixelHeight = this.height, strip?: TabStrip) {
     const canvas = createCanvas(pixelWidth, pixelHeight)
     const ctx = canvas.getContext('2d')
-    ctx.scale(pixelWidth / this.width, pixelHeight / this.height)
+    const top = strip ? tabHeight : 0
+    ctx.scale(pixelWidth / this.width, pixelHeight / (this.height + top))
+    ctx.translate(0, top)
     ctx.fillStyle = 'white'
     ctx.fillRect(0, 0, this.width, this.height)
     ctx.save()
-    ctx.translate(0, barHeight - this.scroll)
+    ctx.translate(0, barHeight)
+    ctx.scale(this.scale, this.scale)
+    ctx.translate(0, -this.scroll)
     paint(ctx, this.page.frame, typeof this.#hover === 'number' ? this.#hover : undefined, this.editor,
-      { top: this.scroll, bottom: this.scroll + this.height - barHeight })
-    if (!this.page.frame.drawings.some(item => 'text' in item || item.image || item.field || item.background)) {
+      { top: this.scroll, bottom: this.scroll + this.viewportHeight, width: this.viewportWidth })
+    this.find?.paint(ctx, this.page.frame)
+    if (!this.page.frame.surface && !this.page.frame.drawings.some(item => 'text' in item || item.image || item.field || item.background)) {
       ctx.fillStyle = '#526570'
       ctx.font = font(16)
       ctx.fillText('当前页面没有可显示的内容', 30, 56)
@@ -287,19 +407,16 @@ export class Browser {
     ctx.restore()
     toolbar(ctx, this.width, this.address, typeof this.#hover === 'string' ? this.#hover : undefined,
       a => this.can(a), this.editor?.fieldId ? undefined : this.editor, this.loading)
-    if (this.status) {
-      ctx.font = font(13)
-      ctx.fillStyle = '#edf3f5'
-      ctx.fillRect(0, this.height - 32, ctx.measureText(this.status).width + 26, 32)
-      ctx.fillStyle = '#24434c'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(this.status, 13, this.height - 16)
-    }
+    if (this.status) statusNotice(ctx, this.status, this.loading, this.width, this.height)
     if (this.maxScroll > 0 && this.height > barHeight) {
       const area = this.height - barHeight
-      const thumb = area * area / this.page.frame.height
+      const thumb = area * this.viewportHeight / this.page.frame.height
       ctx.fillStyle = '#172f3640'
       ctx.fillRect(this.width - 6, barHeight + this.scroll / this.maxScroll * (area - thumb), 4, thumb)
+    }
+    if (strip) {
+      ctx.translate(0, -top)
+      strip.paint(ctx)
     }
     return canvas
   }

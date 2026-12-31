@@ -70,7 +70,7 @@ function media(query: string, width: number, height: number) {
   }))
 }
 
-function resolve(raw: string, props: Props, width: number, height: number, em: number) {
+function resolve(raw: string, props: Props, width: number, height: number, em: number, useViewport: () => void) {
   let value = raw
   for (let i = 0; i < 8 && value.includes('var('); i++) {
     value = value.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*))?\)/g,
@@ -79,9 +79,24 @@ function resolve(raw: string, props: Props, width: number, height: number, em: n
   }
   if (value.includes('var(')) return ''
   value = value.replace(/(-?(?:\d*\.)?\d+)(rem|em|vw|d?vh)\b/g, (_, number, unit) => {
+    if (unit === 'vw' || unit.endsWith('vh')) useViewport()
     const scale = unit === 'em' ? em : unit === 'rem' ? 16 : unit === 'vw' ? width / 100 : height / 100
     return Number(number) * scale + 'px'
   })
+  // Reduce grouped lengths inside calc without evaluating page-supplied code.
+  if (value.startsWith('calc(')) {
+    for (let depth = 0; depth < 8; depth++) {
+      const next = value.replace(/\(\s*(-?[\d.]+)px\s*([-+*/])\s*([\d.]+)(px)?\s*\)/g,
+        (raw, a, op, b, unit) => {
+          if ((op === '+' || op === '-') !== !!unit) return raw
+          const n = op === '+' ? +a + +b : op === '-' ? a - b : op === '*' ? a * b : a / b
+          return Number.isFinite(n) ? n + 'px' : raw
+        })
+      if (next === value) break
+      if (next.startsWith('calc') && next[4] !== '(') return next.slice(4)
+      value = next
+    }
+  }
   // Resolve innermost length expressions first. Leave percentages for the containing block.
   for (let depth = 0; depth < 8 && value.includes('('); depth++) {
     const next = value.replace(/\b(calc|clamp|min|max)\(([^()]+)\)/g, (original, fn, list) => {
@@ -93,6 +108,7 @@ function resolve(raw: string, props: Props, width: number, height: number, em: n
         const result = Number(terms[1]) + Number(terms[3]) * (terms[2] === '-' ? -1 : 1)
         return Number.isFinite(result) ? result + 'px' : original
       }
+      if (list.includes('%')) useViewport()
       const values = String(list).split(',').map(arg => px(arg.trim(), NaN, width))
       if (!values.every(Number.isFinite)) return original
       const [min, preferred, max] = values
@@ -164,8 +180,11 @@ export function styleSheet(sources: string[], defaults = '', onFont?: (nodes: Ch
       matched = new WeakMap()
     }
     const active = new Set([...queries].filter(query => media(query, width, height)))
-    const definite = new WeakMap<Props, { width?: number; height?: number }>()
-    return (node: Element, parent: Props): Props => {
+    type Size = { width?: number; height?: number; relative?: boolean }
+    const definite = new WeakMap<Props, Size>()
+    let dependent = false
+    const useViewport = () => { dependent = true }
+    function style(node: Element, parent: Props): Props {
       const props: Props = Object.create(null)
       for (const key of inherited) if (parent[key]) props[key] = parent[key]
       for (const key in parent) if (key.startsWith('--')) props[key] = parent[key]!
@@ -202,20 +221,22 @@ export function styleSheet(sources: string[], defaults = '', onFont?: (nodes: Ch
         }
       }
       const parentSize = px(parent['font-size'], 16)
-      const size = resolve(props['font-size'] ?? '16px', props, width, height, parentSize)
+      const size = resolve(props['font-size'] ?? '16px', props, width, height, parentSize, useViewport)
       const em = Math.max(1, Math.min(192, px(size, parentSize, parentSize)))
       props['font-size'] = em + 'px'
       for (const key in props) {
-        if (!key.startsWith('--')) props[key] = resolve(props[key]!, props, width, height, em)
+        if (!key.startsWith('--')) props[key] = resolve(props[key]!, props, width, height, em, useViewport)
       }
       // Resolve percentage arithmetic only along a chain of definite containing sizes.
-      const base = definite.get(parent) ?? { width, height }
-      const sizeHints: { width?: number; height?: number } = {}
+      const base = definite.get(parent) ?? { width, height, relative: true }
+      const sizeHints: Size = {}
       for (const axis of ['width', 'height'] as const) {
         const value = props[axis]
         if (!value) continue
         const sum = /^calc\(\s*([\d.]+%)\s*([-+])\s*([\d.]+px)\s*\)$/.exec(value)
+        if (base.relative && value.endsWith('%')) sizeHints.relative = true
         if (sum && base[axis] != null) {
+          if (base.relative) useViewport()
           const result = px(sum[1], 0, base[axis]) + (sum[2] === '-' ? -1 : 1) * px(sum[3])
           props[axis] = Math.max(0, result) + 'px'
         }
@@ -225,6 +246,14 @@ export function styleSheet(sources: string[], defaults = '', onFont?: (nodes: Ch
       definite.set(props, sizeHints)
       return props
     }
+    // Percentages passed through to Taffy stay responsive. Only lengths resolved
+    // here and changes to active media queries require a new styled tree.
+    function reusable(w: number, h: number, nextVersion: number) {
+      if (dependent || version !== nextVersion) return false
+      for (const query of queries) if (media(query, w, h) !== active.has(query)) return false
+      return true
+    }
+    return Object.assign(style, { reusable })
   }
 }
 

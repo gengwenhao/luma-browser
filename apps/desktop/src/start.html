@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>新标签页</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; border: none; }
+    body { background: #f6f8ff; color: #17223d; }
+    .sky { position: absolute; left: 0; top: 0; width: 100vw; min-width: 100vw; height: 100vh;
+      min-height: 100vh; max-height: 100vh; object-fit: cover; pointer-events: none; }
+    main { position: relative; max-width: 624px; padding: clamp(36px, 23vh, 360px) 22px 32px; margin: auto; }
+    h1 { display: flex; align-items: center; justify-content: center; gap: 11px; }
+    h1 img { width: 66px; height: 66px; }
+    h1 svg { width: 144px; height: 48px; }
+    form { display: flex; align-items: center; background: white; height: 58px; border-radius: 29px;
+      border: 1px solid #dce2f2; padding: 0 9px 0 21px; margin: 34px auto 0;
+      box-shadow: 0 7px 24px #344d9d1a; }
+    form svg { width: 21px; height: 21px; flex: none; }
+    input { flex: 1; padding: 0 12px; min-width: 0; height: 42px; margin: 0 6px; font-size: 16px;
+      border: 1px solid transparent; border-radius: 21px; }
+    button { display: flex; align-items: center; justify-content: center; width: 38px; height: 38px;
+      border-radius: 19px; background: #4d5eec; }
+    @media (max-width: 550px) {
+      h1 img { width: 54px; height: 54px; }
+      h1 svg { width: 120px; height: 40px; }
+      form { margin-top: 24px; padding-left: 15px; }
+    }
+    @media (max-width: 350px) {
+      main { padding-left: 12px; padding-right: 12px; }
+      form > svg { display: none; }
+      form { padding-left: 2px; }
+    }
+  </style>
+</head>
+<body>
+  <img class="sky" src="aurora.svg" alt="">
+  <main>
+    <h1>
+      <img src="luma.svg" alt="Luma">
+      <svg viewBox="0 0 144 48" fill="#17223d" aria-hidden="true">
+        <path d="M1 3H9V37H28V44H1Z M31 14H39V31Q39 38 45 38Q52 38 52 29V14H60V44H52V40Q48 45 42 45Q31 45 31 32Z M66 14H74V18Q77 13 83 13Q90 13 92 19Q96 13 102 13Q113 13 113 25V44H105V26Q105 20 100 20Q93 20 93 28V44H86V26Q86 20 80 20Q74 20 74 28V44H66Z"/>
+        <path d="M144 14V44H137V40Q134 45 128 45C111 45 111 13 128 13Q134 13 137 18V14Z M137 29C137 17 124 17 124 29C124 41 137 41 137 29Z"/>
+      </svg>
+    </h1>
+    <form action="https://www.baidu.com/s">
+      <svg viewBox="0 0 24 24" stroke="#687594" stroke-width="2" fill="none">
+          <path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Zm-2.2 5.3L21 21"/></svg>
+      <input type="search" name="wd" id="query" placeholder="输入网址或用百度搜索" aria-label="输入网址或用百度搜索">
+      <button type="submit" aria-label="前往"><svg viewBox="0 0 24 24" stroke="white" stroke-width="2" fill="none">
+          <path d="M4 12H20M13 5l7 7-7 7"/></svg></button>
+    </form>
+  </main>
+</body>
+</html>

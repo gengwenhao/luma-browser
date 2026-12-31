@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256" role="img" aria-label="Luma">
+  <defs>
+    <linearGradient id="sky" x1=".3" y1="0" x2=".5" y2="1">
+      <stop stop-color="#37d6fa"/><stop offset=".42" stop-color="#2189ff"/><stop offset="1" stop-color="#3224cd"/>
+    </linearGradient>
+    <linearGradient id="light" x1="0" y1=".7" x2="1" y2=".15">
+      <stop stop-color="#4133e0"/><stop offset=".54" stop-color="#7554ff"/><stop offset="1" stop-color="#c78aff"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".16" y1=".8" x2=".95" y2="0">
+      <stop stop-color="#3121b5"/><stop offset="1" stop-color="#5434e5"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M10 78 33 17Q36 8 46 8H68L50 58Q44 79 12 87Q8 84 10 78Z"/>
+  <path fill="url(#light)" d="M10 78C15 65 30 58 50 58H90L82 80Q79 89 69 89H18Q6 89 10 78Z"/>
+  <path fill="url(#fold)" d="M10 78C15 65 30 58 50 58C45 73 29 86 12 87Q7.5 84.5 10 78Z"/>
+</svg>

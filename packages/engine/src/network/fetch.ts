@@ -2,10 +2,21 @@ import { isIP } from 'node:net'
 import { imageSize } from 'image-size'
 import { userAgents } from './identity.ts'
 import { redirectURL, webURL } from './url.ts'
-import type { LoadDocument } from './index.ts'
+import type { LoadDocument, NavigationOptions, Transport } from './index.ts'
 
-function request(userAgent: string, url: URL, signal: AbortSignal, accept: string, redirect: 'manual' | 'error' = 'error') {
-  return fetch(url, { signal, redirect, headers: { Accept: accept, 'User-Agent': userAgent } })
+export class FileResponse extends Error {
+  readonly url: URL
+  readonly response: Response
+
+  constructor(url: URL, response: Response) {
+    super('File download')
+    this.url = url
+    this.response = response
+  }
+}
+
+function request(send: Transport, userAgent: string, url: URL, signal: AbortSignal, accept: string) {
+  return send(url, { signal, redirect: 'error', headers: { Accept: accept, 'User-Agent': userAgent } })
 }
 
 // Passive CDN resources require anonymous HTTPS and explicit CORS permission.
@@ -17,8 +28,8 @@ function publicAsset(url: URL, base: URL) {
     !/\.(localhost|local|internal|lan|home|invalid|test|onion|arpa)$/.test(host)
 }
 
-async function resource(url: URL, base: URL, agent: string, signal: AbortSignal, accept: string) {
-  if (url.origin === base.origin) return request(agent, url, signal, accept)
+async function resource(send: Transport, url: URL, base: URL, agent: string, signal: AbortSignal, accept: string) {
+  if (url.origin === base.origin) return request(send, agent, url, signal, accept)
   if (!publicAsset(url, base)) return
   const response = await fetch(url, {
     signal, redirect: 'error', credentials: 'omit',
@@ -62,7 +73,7 @@ function picture(data: Buffer, mime: string) {
   return data
 }
 
-async function loadPictures(sources: string[], base: URL, signal: AbortSignal, userAgent: string) {
+async function loadPictures(send: Transport, sources: string[], base: URL, signal: AbortSignal, userAgent: string) {
   const images = new Map<string, Buffer>()
   const eligible = new Map<string, URL>()
   for (const src of sources) {
@@ -75,7 +86,7 @@ async function loadPictures(sources: string[], base: URL, signal: AbortSignal, u
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(9000)])
   await Promise.all([...eligible].map(async ([src, url]) => {
     try {
-      const response = await request(userAgent, url, deadline, 'image/png,image/webp,image/jpeg,image/svg+xml')
+      const response = await request(send, userAgent, url, deadline, 'image/png,image/webp,image/jpeg,image/svg+xml')
       const mime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
       if (!response.ok || !mime?.startsWith('image/')) {
         await response.body?.cancel()
@@ -90,12 +101,19 @@ async function loadPictures(sources: string[], base: URL, signal: AbortSignal, u
   return images
 }
 
-async function requestDocument(url: URL, signal: AbortSignal, userAgent: string) {
+async function requestDocument(url: URL, signal: AbortSignal, userAgent: string,
+  { send = fetch, body, source, download }: NavigationOptions) {
   for (let hops = 0; hops <= 5; hops++) {
-    const response = await request(userAgent, url, signal, 'text/html', 'manual')
+    const headers = new Headers({ Accept: download === 'save' ? '*/*' : 'text/html', 'User-Agent': userAgent })
+    if (body) {
+      if (!source || new URL(source).origin !== url.origin) throw new Error('Cross-origin form')
+      headers.set('Origin', url.origin)
+    }
+    const response = await send(url, { signal, redirect: 'manual', headers, method: body ? 'POST' : 'GET', body })
     const location = response.headers.get('location')
     if (!location || ![301, 302, 303, 307, 308].includes(response.status)) return { response, url }
     await response.body?.cancel()
+    if (response.status !== 307 && response.status !== 308) body = undefined
     const next = redirectURL(location, url.href)
     if (!location.includes('#')) next.hash = url.hash
     url = next
@@ -103,12 +121,23 @@ async function requestDocument(url: URL, signal: AbortSignal, userAgent: string)
   throw new Error('Too many redirects')
 }
 
-export const loadDocument: LoadDocument = async (address, cancel, mode = 'desktop') => {
+export const loadDocument: LoadDocument = async (address, cancel, mode = 'desktop', options = {}) => {
+  const send = options.send ?? fetch
   const userAgent = userAgents[mode]
-  const signal = AbortSignal.any([cancel, AbortSignal.timeout(15000)])
-  const { response, url } = await requestDocument(webURL(address), signal, userAgent)
+  // The HTML timeout covers redirects, the response body and initial page resources.
+  // Transfer ownership of a download stream to the desktop before opening a save dialog.
+  const timeout = new AbortController()
+  const timer = setTimeout(() => timeout.abort(new DOMException('Timed out', 'TimeoutError')), 15000).unref()
+  const signal = AbortSignal.any([cancel, timeout.signal])
+  const { response, url } = await requestDocument(webURL(address), signal, userAgent, options)
   const type = response.headers.get('content-type') ?? ''
-  if (!response.ok || !/^text\/html(?:;|$)/i.test(type)) {
+  const htmlResponse = /^text\/html(?:;|$)/i.test(type)
+  const attachment = /^attachment\b/i.test(response.headers.get('content-disposition') ?? '')
+  if (options.download && response.ok && (options.download === 'save' || !htmlResponse || attachment)) {
+    clearTimeout(timer)
+    throw new FileResponse(url, response)
+  }
+  if (!response.ok || !htmlResponse || attachment) {
     await response.body?.cancel()
     throw new Error(response.ok ? 'Unsupported content' : 'HTTP ' + response.status)
   }
@@ -126,7 +155,7 @@ export const loadDocument: LoadDocument = async (address, cancel, mode = 'deskto
       if (remaining[kind] <= 0) return
       remaining[kind]--
       const accept = kind === 'font' ? 'font/woff2' : 'image/png,image/webp,image/jpeg'
-      const response = await resource(target, url, userAgent, deadline, accept)
+      const response = await resource(send, target, url, userAgent, deadline, accept)
       if (!response) return
       const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
       if (!response.ok || !type || !(kind === 'font'
@@ -150,7 +179,7 @@ export const loadDocument: LoadDocument = async (address, cancel, mode = 'deskto
     const pending = resources.get(key)
     if (pending) return pending
     if (resources.size >= 12) return ''
-    const loading = resource(target, url, userAgent, deadline, kind === 'style' ? 'text/css,*/*;q=0.1' : '*/*').then(async response => {
+    const loading = resource(send, target, url, userAgent, deadline, kind === 'style' ? 'text/css,*/*;q=0.1' : '*/*').then(async response => {
       if (!response) return ''
       const type = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
       const supported = kind === 'style' ? type === 'text/css'
@@ -167,6 +196,17 @@ export const loadDocument: LoadDocument = async (address, cancel, mode = 'deskto
   }
   return {
     html, address: url.href, userAgent, signal, text, artwork,
-    pictures: (sources: string[]) => loadPictures(sources, url, signal, userAgent),
+    // A document can outlive the initial navigation timeout. Each request has its own deadline.
+    async request(target, method, stop) {
+      if (target.origin !== url.origin || (method !== 'GET' && method !== 'HEAD')) throw new TypeError('Request denied')
+      const response = await fetch(target, {
+        method, redirect: 'error', credentials: 'omit', headers: { 'User-Agent': userAgent },
+        signal: AbortSignal.any([cancel, stop, AbortSignal.timeout(9000)]),
+      })
+      const headers = [...response.headers].filter(([key]) => key !== 'set-cookie' && key !== 'set-cookie2')
+      const body = response.body ? (await read(response, 512 * 1024)).toString('utf8') : ''
+      return { url: response.url, status: response.status, statusText: response.statusText, headers, body }
+    },
+    pictures: (sources: string[]) => loadPictures(send, sources, url, signal, userAgent),
   }
 }

@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import manifest from '../package.json' with { type: 'json' }
+import { buildMacBridge } from '../apps/desktop/src/mac.ts'
 import { iconset, windowsIcon } from './release/icon.mjs'
 import { stageApp, stageNode } from './release/runtime.mjs'
 
@@ -26,6 +27,7 @@ function run(file, args, cwd = temp, timeout = 120000) {
 }
 
 function bundleMac(node) {
+  buildMacBridge(join(app, 'apps/desktop/src/mac.node'), '@loader_path/../../../node_modules/@kmamal/sdl/dist')
   const icons = join(temp, 'Luma.iconset')
   iconset(icons)
   run('iconutil', ['-c', 'icns', '-o', join(resources, 'Luma.icns'), icons])

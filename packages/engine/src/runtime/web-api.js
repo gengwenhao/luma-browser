@@ -1,25 +1,16 @@
 // This file is evaluated inside QuickJS. Node objects never become page globals.
-((find, read, write, mutate, encode, timer, historyChange, navigate, reloadPage) => {
+((bridge, createEvents, installNetwork, installGeometry) => {
+  const { find, read, write, mutate, encode, timer, history: historyChange, navigate, reload: reloadPage, report } = bridge
   const ids = new WeakMap()
   const nodes = (selector, root) => JSON.parse(find(String(selector), 2, root)).map(wrap)
   const content = value => ids.get(value) ?? String(value)
   const dataKey = key => 'data-' + String(key).replace(/[A-Z]/g, c => '-' + c.toLowerCase())
   const wrappers = new Map()
-  const listeners = new Map()
+  const { attach: events, start } = createEvents(wrap, bridge)
+  const geometry = installGeometry(ids, bridge)
+  const settle = installNetwork(bridge)
   const callbacks = new Map()
   let nextTimer = 1
-
-  function events(object, id) {
-    const types = new Map()
-    listeners.set(id, types)
-    object.addEventListener = function (type, fn) {
-      if (typeof fn !== 'function') return
-      if (!types.has(type)) types.set(type, new Set())
-      types.get(type).add(fn)
-    }
-    object.removeEventListener = (type, fn) => types.get(type)?.delete(fn)
-    return object
-  }
 
   function wrap(id) {
     if (!id) return null
@@ -36,6 +27,8 @@
     }
     const property = key => 'style.' + String(key).replace(/[A-Z]/g, c => '-' + c.toLowerCase())
     const node = events({
+      get parentElement() { return wrap(get('parent')) },
+      get parentNode() { return this.parentElement ?? (this === doc.documentElement ? doc : null) },
       get tagName() { return get('tagName') },
       get id() { return get('id') },
       set id(value) { set('id', value) },
@@ -88,6 +81,7 @@
       node.pause = () => { node.paused = true }
       node.play = () => Promise.reject(new Error('Media playback is not supported'))
     }
+    geometry.attach(node, id)
     ids.set(node, id)
     wrappers.set(id, node)
     return node
@@ -124,6 +118,13 @@
   }
   globalThis.window = globalThis
   globalThis.document = doc
+  globalThis.console = {}
+  const format = value => value !== null && ['object', 'function'].includes(typeof value)
+    ? '[' + typeof value + ']' : String(value).slice(0, 1024)
+  for (const level of ['debug', 'info', 'log', 'warn', 'error', 'trace']) {
+    console[level] = (...args) => bridge.log(level, args.slice(0, 16).map(format).join(' ').slice(0, 1024))
+  }
+  console.assert = (condition, ...args) => { if (!condition) console.error('Assertion failed', ...args) }
   const timeOrigin = read(0, 'timeOrigin')
   globalThis.performance = {
     get timeOrigin() { return timeOrigin },
@@ -139,32 +140,44 @@
     pushState(_state, _title, url) { if (url != null) historyChange(String(url), 0) },
     replaceState(_state, _title, url) { if (url != null) historyChange(String(url), 1) },
   }
-  globalThis.setTimeout = (fn, delay = 0, ...args) => {
+  function schedule(repeat, fn, delay = 0, ...args) {
     if (typeof fn !== 'function') throw new TypeError('Expected a callback')
     const id = nextTimer++
-    if (timer(id, Math.max(0, Number(delay) || 0))) callbacks.set(id, () => fn(...args))
+    const ms = Math.max(0, Number(delay) || 0)
+    if (timer(id, ms)) callbacks.set(id, () => {
+      if (!repeat || !timer(id, ms)) callbacks.delete(id)
+      fn.apply(globalThis, args)
+    })
     return id
   }
-  globalThis.clearTimeout = id => {
+  globalThis.setTimeout = schedule.bind(null, false)
+  globalThis.setInterval = schedule.bind(null, true)
+  globalThis.clearInterval = globalThis.clearTimeout = id => {
     callbacks.delete(Number(id))
     timer(Number(id), -1)
   }
 
-  return function dispatch(id, type) {
+  const resolved = Promise.resolve()
+  globalThis.queueMicrotask = fn => {
+    if (typeof fn !== 'function') throw new TypeError('Expected a callback')
+    resolved.then(() => { try { fn() } catch (error) { report(String(error)) } })
+  }
+
+  // next() is called from Node. Only external event dispatch yields between listeners.
+  function* task(id, type, payload) {
     if (type === 'timer') {
-      const fn = callbacks.get(id)
-      callbacks.delete(id)
-      fn?.()
-      return 0
+      callbacks.get(id)?.()
+    } else if (type === 'fetch') settle(id, payload)
+    else if (type === 'animation') yield* geometry.frame(payload)
+    else if (type === 'observers') yield* geometry.notify()
+    else return yield* start(id, type)
+  }
+
+  return (id, type, payload) => {
+    const work = task(id, type, payload)
+    return () => {
+      const step = work.next()
+      return step.done ? Number(!!step.value) : -1
     }
-    if (type === 'DOMContentLoaded') doc.readyState = 'interactive'
-    if (type === 'load') doc.readyState = 'complete'
-    const target = id === 0 ? doc : id === -1 ? globalThis : wrap(id)
-    const event = { type, target, currentTarget: target, defaultPrevented: false,
-      preventDefault() { this.defaultPrevented = true } }
-    const handlers = listeners.get(id)?.get(type)
-    if (handlers) for (const fn of [...handlers]) fn.call(target, event)
-    if (typeof target['on' + type] === 'function') target['on' + type](event)
-    return Number(event.defaultPrevented)
   }
 })

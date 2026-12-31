@@ -1,8 +1,8 @@
 import { loadImage, type Image } from '@napi-rs/canvas'
 import type { CreateRenderer, ImageFiles } from './index.ts'
 import { pageArtwork } from './artwork.ts'
-import { layout } from './layout.ts'
-import { styleSheet } from './style.ts'
+import { createLayoutTree } from './layout.ts'
+import { styleSheet, type Props } from './style.ts'
 import { createMeasurer } from './text.ts'
 
 async function decodeImages(files: ImageFiles) {
@@ -47,10 +47,28 @@ export const createTaffyRenderer: CreateRenderer = async (doc, files, reading, a
   const sheet = styleSheet(doc.styles, defaults, assets?.onFont)
   if (artwork && assets) await assets.prepare(doc.body, sheet(artwork.width, artwork.height, doc.revision))
   const measure = createMeasurer()
+  let tree: ReturnType<typeof createLayoutTree> | undefined
+  let reusable: ReturnType<typeof sheet>['reusable'] | undefined
   const render = (width: number, height = 0) => {
     const styles = sheet(width, height, doc.revision)
-    const styled: typeof styles = assets ? (node, parent) => assets.apply(styles(node, parent)) : styles
-    return layout(doc.body, width, styled, images, measure, height)
+    const styled = (node: typeof doc.body, parent: Props) => {
+      const css = styles(node, parent)
+      return assets ? assets.apply(css) : css
+    }
+    if (!tree || !reusable?.(width, height, doc.revision)) {
+      const next = createLayoutTree(doc.body, styled, images, measure)
+      tree?.dispose()
+      tree = next
+      reusable = styles.reusable
+    }
+    const frame = tree.compute(width, height)
+    function computedStyle(node: typeof doc.body): Record<string, string> {
+      return styled(node, node.parent ? computedStyle(node.parent) : {})
+    }
+    return { ...frame, computedStyle }
   }
-  return Object.assign(render, { dispose: assets?.dispose })
+  return Object.assign(render, { dispose() {
+    tree?.dispose()
+    assets?.dispose()
+  } })
 }

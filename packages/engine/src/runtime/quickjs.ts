@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs'
-import { getQuickJS, type QuickJSContext, type QuickJSHandle } from 'quickjs-emscripten'
-import { textOf } from '../dom/index.ts'
+import { getQuickJS, type QuickJSHandle } from 'quickjs-emscripten'
 import type { CreateRuntime } from './index.ts'
+import { createBridge } from './bridge.ts'
 
-const bindings = readFileSync(new URL('./web-api.js', import.meta.url), 'utf8')
+const bindings = ['web-api', 'events', 'network', 'geometry'].map(name => ({
+  name: name + '.js',
+  source: readFileSync(new URL('./' + name + '.js', import.meta.url), 'utf8'),
+}))
 
 export const startQuickJS: CreateRuntime = async (doc, host) => {
   const engine = await getQuickJS()
@@ -12,123 +15,96 @@ export const startQuickJS: CreateRuntime = async (doc, host) => {
   vm.runtime.setMaxStackSize(512 * 1024)
   let deadline = Infinity
   let stopped = false
-  let written = 0
+  let script = 0
   vm.runtime.setInterruptHandler(() => {
     if (Date.now() >= deadline) stopped = true
     return stopped
   })
 
-  // Only primitives cross the boundary. The script cannot request a host object.
-  const number = (handle: QuickJSHandle) => vm.getNumber(handle)
-  const string = (handle: QuickJSHandle) => vm.getString(handle)
-  const bridge = [
-    vm.newFunction('find', (key, mode, root) => {
-      const scope = root && number(root) ? doc.node(number(root)) : undefined
-      if (number(mode) === 2) {
-        const ids = doc.querySelectorAll(string(key), scope).map(node => node.nodeId)
-        return vm.newString(JSON.stringify(ids))
-      }
-      const node = number(mode) ? doc.getElementById(string(key)) : doc.querySelector(string(key), scope)
-      return vm.newNumber(node?.nodeId ?? 0)
-    }),
-    vm.newFunction('read', (handle, property) => {
-      const id = number(handle)
-      const name = string(property)
-      if (id === 0) {
-        if (name === 'title') return vm.newString(doc.title)
-        if (name === 'userAgent') return vm.newString(host.userAgent)
-        if (name === 'timeOrigin') return vm.newNumber(performance.timeOrigin + host.startedAt)
-        if (name === 'now') return vm.newNumber(performance.now() - host.startedAt)
-        const url = new URL(host.address())
-        const fields = { href: url.href, protocol: url.protocol, host: url.host, hostname: url.hostname,
-          port: url.port, origin: url.origin, pathname: url.pathname, search: url.search, hash: url.hash }
-        return vm.newString(fields[name as keyof typeof fields] ?? '')
-      }
-      const node = doc.node(id)
-      if (name === 'textContent') return vm.newString(textOf(node))
-      if (name === 'tagName') return vm.newString(node.tag.toUpperCase())
-      if (name === 'value') return vm.newString(node.value ?? '')
-      if (name === 'hidden') return vm.newString('hidden' in node.attrs ? 'hidden' : '')
-      if (name.startsWith('style.')) return vm.newString(node.style?.[name.slice(6)] ?? '')
-      const key = name.startsWith('attr.') ? name.slice(5) : name
-      if (Object.hasOwn(node.attrs, key)) return vm.newString(node.attrs[key]!)
-      return name.startsWith('attr.') ? vm.null : vm.newString('')
-    }),
-    vm.newFunction('write', (handle, property, data) => {
-      const id = number(handle)
-      const name = string(property)
-      const value = string(data)
-      written += name.length + value.length
-      if (written > 512 * 1024) throw new Error('DOM update limit exceeded')
-      if (id === 0) doc.title = value.replace(/\s+/g, ' ').trim().slice(0, 180)
-      else doc.change(id, name, value)
-    }),
-    vm.newFunction('mutate', (action, id, value) => {
-      const op = string(action)
-      if (op === 'create') return vm.newNumber(doc.createElement(string(value)).nodeId)
-      const node = doc.node(number(id))
-      if (op === 'clone') return vm.newNumber(doc.clone(node, !!number(value)).nodeId)
-      const before = op === 'before' ? node : undefined
-      const parent = before ? node.parent : node
-      if (!parent) return
-      if (vm.typeof(value) === 'number') doc.insert(parent, doc.node(number(value)), before)
-      else {
-        const text = string(value)
-        written += text.length + 1
-        if (written > 512 * 1024) throw new Error('DOM update limit exceeded')
-        doc.insert(parent, text, before)
-      }
-    }),
-    vm.newFunction('encode', value => {
-      const bytes = new TextEncoder().encode(string(value))
-      if (bytes.length > 1024 * 1024) throw new Error('Text too long')
-      return vm.newArrayBuffer(bytes.buffer)
-    }),
-    vm.newFunction('timer', (id, delay) => vm.newNumber(Number(host.timer(number(id), number(delay))))),
-    vm.newFunction('history', (url, replace) => host.history(string(url), Boolean(number(replace)))),
-    vm.newFunction('navigate', (url, replace) => host.navigate(string(url), Boolean(number(replace)))),
-    vm.newFunction('reload', () => host.reload()),
-  ]
-  const install = vm.unwrapResult(vm.evalCode(bindings, 'web-api.js'))
-  const dispatch = vm.unwrapResult(vm.callFunction(install, vm.undefined, ...bridge))
-  install.dispose()
-  for (const handle of bridge) handle.dispose()
+  function install() {
+    const handles: QuickJSHandle[] = []
+    try {
+      for (const file of bindings) handles.push(vm.unwrapResult(vm.evalCode(file.source, file.name)))
+      const bridge = createBridge(vm, doc, host)
+      handles.push(bridge)
+      return vm.unwrapResult(vm.callFunction(handles[0]!, vm.undefined, bridge, ...handles.slice(1, -1)))
+    } finally {
+      for (const handle of handles) handle.dispose()
+    }
+  }
+  let begin: QuickJSHandle
+  try { begin = install() } catch (error) { vm.dispose(); throw error }
 
-  function run(task: (context: QuickJSContext) => QuickJSHandle) {
+  // Share one budget across all listeners and checkpoints in the same host task.
+  function run(task: (checkpoint: () => void) => boolean) {
     if (stopped) throw new Error('Script execution disabled until reload')
     deadline = Date.now() + 150
-    try {
-      const result = task(vm)
-      const prevented = vm.typeof(result) === 'number' && vm.getNumber(result) === 1
-      result.dispose()
-      vm.unwrapResult(vm.runtime.executePendingJobs(1024))
+    let remaining = 1024
+    function checkpoint() {
+      if (stopped || !vm.runtime.hasPendingJob()) return
+      const count = remaining ? vm.unwrapResult(vm.runtime.executePendingJobs(remaining)) : 0
+      host.trace?.({ phase: 'microtasks', count })
+      remaining -= count
       if (vm.runtime.hasPendingJob()) {
         stopped = true
         throw new Error('Microtask limit exceeded')
       }
-      return prevented
+    }
+    try {
+      try { return task(checkpoint) } finally { checkpoint() }
     } finally {
       deadline = Infinity
     }
   }
+
   return {
-    evaluate(source: string) {
-      run(ctx => ctx.unwrapResult(ctx.evalCode(source, 'page.js', { type: 'global' })))
+    evaluate(source, mode = 'global') {
+      run(() => {
+        vm.unwrapResult(vm.evalCode(source, 'page-' + ++script + '.js', { type: mode })).dispose()
+        return false
+      })
     },
-    dispatch(id: number, type: string) {
-      const handle = vm.newNumber(id)
-      const event = vm.newString(type)
-      try {
-        return run(ctx => ctx.unwrapResult(ctx.callFunction(dispatch, ctx.undefined, handle, event)))
-      } finally {
-        handle.dispose()
-        event.dispose()
-      }
+    evaluateCommand(source) {
+      let result = ''
+      run(() => {
+        vm.unwrapResult(vm.evalCode(source, 'console.js')).consume(value => {
+          // Never traverse guest objects or invoke their getters to show a preview.
+          const type = vm.typeof(value)
+          if (type === 'object') result = vm.eq(value, vm.null) ? 'null' : '[object]'
+          else if (type === 'function' || type === 'symbol') result = '[' + type + ']'
+          else result = String(vm.dump(value)).slice(0, 2048)
+        })
+        return false
+      })
+      return result
+    },
+    dispatch(id, type, payload = '') {
+      return run(checkpoint => {
+        const args = [vm.newNumber(id), vm.newString(type), vm.newString(payload)]
+        let resume: QuickJSHandle | undefined
+        try {
+          resume = vm.unwrapResult(vm.callFunction(begin, vm.undefined, ...args))
+          // A script-initiated .click() never returns to this loop between nested listeners.
+          for (;;) {
+            const state = vm.unwrapResult(vm.callFunction(resume, vm.undefined)).consume(value => vm.getNumber(value))
+            if (state !== -1) return state === 1
+            host.trace?.({ phase: 'callback', event: type, node: id })
+            checkpoint()
+            if (Date.now() >= deadline) {
+              stopped = true
+              throw new Error('Script execution interrupted')
+            }
+          }
+        } finally {
+          resume?.dispose()
+          for (const arg of args) arg.dispose()
+        }
+      })
     },
     get stopped() { return stopped },
     dispose() {
       if (!vm.alive) return
-      dispatch.dispose()
+      begin.dispose()
       vm.dispose()
     },
   }

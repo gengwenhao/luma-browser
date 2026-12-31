@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>一次点击的执行顺序</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; border: none; }
+    body { background: #f4f6fc; color: #182340; padding: 32px 26px; font-size: 15px; line-height: 24px; }
+    main { max-width: 786px; margin: auto; }
+    .eyebrow { color: #5161da; font-size: 13px; font-weight: 700; }
+    h1, h2 { font-weight: 700; }
+    h1 { font-size: 30px; line-height: 44px; margin: 7px 0 8px; }
+    p { color: #545f79; }
+    section { background: white; border: 1px solid #dfe5f3; border-radius: 20px; padding: 24px; margin-top: 22px; }
+    .row { display: flex; gap: 12px; align-items: center; }
+    button { background: #475be5; color: white; width: 147px; height: 44px; border-radius: 11px;
+      font-size: 15px; font-weight: 600; text-align: center; cursor: pointer; }
+    #nested { background: #eceffe; color: #384ba8; width: 182px; }
+    #steps { margin: 20px 0 13px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .slot { border-radius: 11px; background: #f1f4fa; color: #41516d; padding: 15px 18px; font-weight: 600; }
+    .micro { background: #fff0d9; color: #8c4e11; }
+    h2 { font-size: 18px; line-height: 27px; margin-bottom: 12px; }
+    #copy { width: 452px; max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3; overflow: hidden; font-size: 14px; line-height: 22px; }
+    #copy.expanded { display: block; }
+    #toggle { margin-top: 16px; background: #eceffe; color: #384ba8; width: 120px; height: 38px; font-size: 14px; }
+    #size { margin-top: 16px; font-size: 14px; color: #4454b6; }
+    @media (max-width: 620px) {
+      body { padding: 18px 14px; }
+      section { padding: 15px; }
+      .slot { padding: 10px 6px; font-size: 13px; text-align: center; }
+      #steps { gap: 6px; }
+      .row { flex-wrap: wrap; }
+      #direct, #nested { flex: auto; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">LUMA　/　调度实验</div>
+    <h1>微任务插在哪一步？</h1>
+    <p>同一个按钮有两个监听器 A 和 B。A 会安排一个 Promise 微任务 M。试试下面两种点击方式。</p>
+    <section>
+      <div class="row">
+        <button id="direct">直接点击</button>
+        <button id="nested">脚本调用 .click()</button>
+      </div>
+      <div id="steps"><div class="slot">01</div><div class="slot">02</div><div class="slot">03</div></div>
+      <p id="reason">点击后，这里会显示 QuickJS 实际执行三个回调的顺序。</p>
+    </section>
+    <section>
+      <h2>改完文字样式，什么时候能读到新高度？</h2>
+      <p id="copy">傍晚六点，最后一班渡轮绕过岬角。海面还亮着，灯塔比平时晚醒了几分钟。我沿着石阶往上走，鞋底踩碎了几片干透的松针。守塔人坐在门口补一张旧渔网，听见脚步声，抬头指了指远处。两只白帆正顺着那条细窄的金线，一前一后地驶回港湾。海风从码头吹过来，带着一点盐味。栈桥尽头有人提着灯，朝归航的小船挥了挥手。</p>
+      <div class="row"><button id="toggle">展开摘要</button><div id="size"></div></div>
+    </section>
+  </main>
+  <script>
+    const button = document.getElementById('direct')
+    const slots = document.querySelectorAll('.slot')
+    const reason = document.getElementById('reason')
+    const log = []
+    function record(key) {
+      const slot = slots[log.length]
+      log.push(key)
+      slot.textContent = key === 'M' ? 'M　微任务' : key + '　监听器'
+      slot.className = key === 'M' ? 'slot micro' : 'slot'
+      if (log.length === 3) {
+        reason.textContent = log[1] === 'M'
+          ? 'A 返回时，脚本调用栈已清空。宿主让 QuickJS 执行 M，然后再调用 B。'
+          : 'B 执行时，调用 .click() 的外层脚本还没返回。外层返回之后才执行 M。'
+      }
+    }
+    button.addEventListener('click', () => {
+      log.length = 0
+      record('A')
+      Promise.resolve().then(() => record('M'))
+    })
+    button.addEventListener('click', () => record('B'))
+    document.getElementById('nested').onclick = () => button.click()
+
+    const copy = document.getElementById('copy')
+    const toggle = document.getElementById('toggle')
+    function measure() {
+      const rect = copy.getBoundingClientRect()
+      document.getElementById('size').textContent = '实际高度　' + Math.round(rect.height) + 'px'
+    }
+    toggle.onclick = () => {
+      toggle.textContent = copy.classList.toggle('expanded') ? '收起摘要' : '展开摘要'
+      measure()
+    }
+    window.addEventListener('resize', measure)
+    measure()
+  </script>
+</body>
+</html>

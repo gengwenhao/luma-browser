@@ -10,25 +10,55 @@ Luma 是一个用 Node.js 和 TypeScript 编写的教学浏览器。输入一个
 
 ### 从源码启动
 
-使用 Node.js 22.18+ 和 pnpm 12。首次安装需要从 GitHub Releases 下载 SDL 平台库。
+使用 pnpm 12。建议使用 Node.js 22.22.2 或更新的 22.x 版本，符合实验页的 jsdom 依赖要求。首次安装需要从 GitHub Releases 下载 SDL 平台库。macOS 从源码启动时用 Xcode 命令行工具编译窗口快捷键模块，下载的桌面版已包含该模块。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm start
 ```
 
-启动后会打开内置文章《灯塔亮起之前》。点击「展开全文」，摘要变长，下一段随之下移。
+启动和新建标签页时会打开本地[起始页](apps/desktop/src/start.html)。在页面中央输入网址可直接访问，输入关键词后按回车或点击箭头会提交到百度。起始页本身不会发起网络请求。
 
-点击地址栏或按 `⌘L`（Windows 用 `Ctrl+L`），输入网址后回车。省略协议时使用 HTTPS。`Esc` 取消编辑或加载。也可以用 `pnpm start URL` 直接打开页面。
+点击地址栏可输入网址或搜索词。网址省略协议时使用 HTTPS。右键点击标签、链接或网页可查看对应操作。标签栏右侧的「⋯」收纳了常用命令。
+
+macOS 上，`⌘W` 关闭当前标签页，`⇧⌘W` 关闭当前窗口，`⌘Q` 退出 Luma。关掉最后一个标签页时，窗口随之关闭，应用保留在程序坞。点击图标或按 `⌘N` 可新建窗口，按 `⇧⌘T` 可恢复刚关闭的普通标签页。
+
+| 操作 | macOS | Windows |
+| --- | --- | --- |
+| 地址栏、强制搜索 | `⌘L`、`⌘K` | `Ctrl+L`、`Ctrl+K` |
+| 新建、关闭、恢复标签页 | `⌘T`、`⌘W`、`⇧⌘T` | `Ctrl+T`、`Ctrl+W`、`Ctrl+Shift+T` |
+| 下一页、上一页、最后一个标签 | `⌃Tab`、`⌃⇧Tab`、`⌘9` | `Ctrl+Tab`、`Ctrl+Shift+Tab`、`Ctrl+9` |
+| 普通窗口、隐私窗口 | `⌘N`、`⇧⌘N` | `Ctrl+N`、`Ctrl+Shift+N` |
+| 后退、前进、刷新 | `⌘[`、`⌘]`、`⌘R` | `Alt+←`、`Alt+→`、`Ctrl+R` |
+| 页内查找、下一处、上一处 | `⌘F`、`⌘G`、`⇧⌘G` | `Ctrl+F`、`F3`、`Shift+F3` |
+| 放大、缩小、还原 | `⌘+`、`⌘-`、`⌘0` | `Ctrl++`、`Ctrl+-`、`Ctrl+0` |
+| 添加或移除书签、书签管理、历史 | `⌘D`、`⌥⌘B`、`⌘Y` | `Ctrl+D`、`Ctrl+Shift+O`、`Ctrl+H` |
+| 保存 HTML、下载列表 | `⌘S`、`⇧⌘J` | `Ctrl+S`、`Ctrl+J` |
+| 网页源码、QuickJS 控制台 | `⌥⌘U`、`⌥⌘J` | `Ctrl+U`、`Ctrl+Shift+J` |
+
+`Esc` 关闭面板或取消编辑和加载。网页另存为只保存收到的 HTML，不包含外部资源。下载列表中点击文件名可定位文件，移除记录会保留已保存的文件。
+
+普通窗口在本地保存书签、历史、下载记录和加密的持久 Cookie。隐私窗口只在内存中共享本次隐私会话，关闭最后一个隐私窗口后清空。主动下载的文件仍保留在磁盘上。
 
 默认使用带有平台和 Luma 版本号的桌面 User-Agent。部分网站会根据它返回不同的 HTML。使用 `pnpm start --basic www.baidu.com` 可用原来的 `node` 标识打开新窗口，比较两种响应。网站自行决定是否提供简版页面。
 
+## 调度实验
+
+运行 `pnpm lab` 打开 [luma://lab 的源码](examples/scheduling.html)。页面用 jsdom 保存文档，QuickJS 执行网页脚本，Taffy 负责盒子布局。终端同步打印事件、DOM 写入、微任务、布局和画面提交。
+
+1. 点「直接点击」。监听器 A 安排微任务 M。A 返回后 Luma 让 QuickJS 执行 M，然后调用 B。页面显示 **A M B**。
+2. 点「脚本调用 .click()」。外层函数还在运行，A 和 B 先后返回，随后才执行 M。页面显示 **A B M**。
+3. 点「展开摘要」。脚本改完样式就读取高度。再次收起，三行文字恢复到 66 px。对照[调度关系和源码](docs/architecture.md#一次点击如何变成新画面)，可以看到测量和画面提交发生在不同位置。
+
+本机已安装 Chrome 时，用 `pnpm lab --layout=chromium` 比较同一页的排版。也可用 `LUMA_CHROME_PATH` 指定可执行文件。这个实验后端在独立的离线环境中接收文档副本，关闭页面脚本，返回布局坐标和图像。启动和传输整页像素都有额外开销。默认的 `pnpm start` 仍使用 parse5 和 Taffy，无需 Chrome。
+
 ## 支持范围
 
-- **网络**　支持 HTTP 和 HTTPS 导航、重定向、后退、前进、刷新、相对链接和同源 GET 表单。经典脚本和静态 SVG 限同源。支持 PNG、JPEG、WebP、视频封面和部分 WOFF2 字体。跨站样式表、位图和字体需要 HTTPS 和服务器明确允许的跨域响应。HTTPS 页面要求跳转到 HTTP 时会提示确认。
+- **网络**　支持 HTTP 和 HTTPS 导航、重定向、后退、前进、刷新、相对链接和同源表单。桌面版启动时读取 HTTP(S) 代理环境变量及 macOS 手动代理配置。经典脚本和静态 SVG 限同源。支持 PNG、JPEG、WebP、视频封面和部分 WOFF2 字体。跨站样式表、位图和字体需要 HTTPS 和服务器明确允许的跨域响应。HTTPS 页面要求跳转到 HTTP 时会提示确认。
 - **渲染**　支持部分 CSS 选择器、继承、自定义属性、宽高媒体查询和 `clamp()`。使用 Taffy 计算块级、Flexbox 和 Grid 布局，按实际字体分行，支持基础定位、裁切、线性渐变和居中的 `object-fit`。
-- **输入**　文本框与 `textarea` 共用单行编辑器。可用回车提交同源 GET 表单。脚本报错时，满足[匹配条件](docs/architecture.md#站内搜索)的单行搜索控件可使用站点声明的 OpenSearch 地址。暂不支持多行编辑。
-- **脚本**　QuickJS 执行内联和同源外部脚本。支持节点查询与插入、文本和属性修改、点击与输入事件、Promise、定时器、`navigator.userAgent`、`performance.now()` 和基础 `location` 导航。尚未实现模块脚本、完整事件传播、页面端 `fetch` 和视频播放。
+- **输入**　文本框与 `textarea` 共用单行编辑器。可提交同源 GET 和 URL 编码的 POST 表单。POST 限 HTTPS 和本机回环地址。密码框禁止复制、剪切和 GET 提交。脚本报错时，满足[匹配条件](docs/architecture.md#站内搜索)的单行搜索控件可使用站点声明的 OpenSearch 地址。暂不支持多行编辑。
+- **脚本**　QuickJS 执行内联和同源外部脚本，支持独立的模块脚本、事件捕获与冒泡、Promise、定时器和基础导航。暂不解析模块依赖图，不支持视频播放。
+- **Web API**　支持 DOM 查询和修改、URL 参数、`getBoundingClientRect()`、部分计算样式、`requestAnimationFrame`、基础 `ResizeObserver` 与 `console`。网页 `fetch` 仅支持同源匿名 GET 和 HEAD，不跟随跳转。切换 jsdom 可以使用更多选择器，页面可访问的接口仍由 Luma 明确定义。
 - **平台**　目标平台为 macOS arm64、macOS x64 和 Windows x64。各版本测试范围见[发行说明](https://github.com/gengwenhao/luma-browser/releases)。应用没有完整的进程隔离，适合受控的学习页面，请勿用于登录或处理敏感信息。
 
 ## 单独替换一个模块
@@ -49,13 +79,13 @@ node --test tests/modules.test.ts
 
 [网页交互测试](tests/navigation.test.ts) 用本地 HTTP 服务分别提供 HTML、CSS 和 JS。点击按钮后，脚本修改文字和根元素的类名。测试检查 DOM、背景像素和历史记录。
 
-## 缩放窗口时会发生什么
+## 调整窗口大小时会发生什么
 
-[响应式布局样例](tests/layout.test.ts) 在 1000 px 窗口中将 800 px 内容区分成 320 px 和 480 px 两栏。窗口缩窄到 600 px 时，媒体查询将其切换为宽 540 px 的单栏。文字重新换行，图片下移，可点击区域也随之更新。
+[响应式布局样例](tests/layout.test.ts) 在 1000 px 窗口中将 800 px 内容区分成 320 px 和 480 px 两栏。窗口缩窄到 600 px 时，媒体查询将其切换为宽 540 px 的单栏。文字重新换行，图片下移，可点击区域也随之更新。拖动期间会按最新尺寸[重新排版和绘制](docs/architecture.md#窗口尺寸与网页缩放)，无需先松开鼠标。
 
 ## 从一次点击读代码
 
-点击主页按钮回到[内置文章](examples/coast.html)，再点击「展开全文」。[页面调度](packages/engine/src/page/page.ts) 用坐标找到按钮，将事件交给 [QuickJS](packages/engine/src/runtime/quickjs.ts)。[Web API](packages/engine/src/runtime/web-api.js) 将两次 `textContent` 写入传给 [DOM](packages/engine/src/dom/document.ts)。同步回调和 Promise 微任务结束后，页面只进行一次重排。
+在地址栏输入 `luma://notes/coast` 打开[内置文章](examples/coast.html)，再点击「展开全文」。[页面调度](packages/engine/src/page/page.ts) 用坐标找到按钮，将事件交给 [QuickJS](packages/engine/src/runtime/quickjs.ts)。[Web API](packages/engine/src/runtime/web-api.js) 将两次 `textContent` 写入传给 [DOM](packages/engine/src/dom/document.ts)。同步回调和 Promise 微任务结束后，页面只进行一次重排。
 
 运行 `node --test --test-name-pattern="event loop" tests/engine.test.ts` 可以单独验证[一次点击、Promise 与定时器的执行顺序](tests/engine.test.ts)。计时器由 Node.js 调度，页面通过 `dispatch()` 执行回调，QuickJS 处理 Promise 微任务，最后由 `commit()` 判断是否需要重新布局。
 
@@ -63,6 +93,8 @@ node --test tests/modules.test.ts
 
 | 命令 | 用途 |
 | --- | --- |
+| `pnpm start --trace --dom=jsdom --layout=chromium luma://lab` | 各参数可单独使用，打开调度实验并查看调用顺序 |
+| `pnpm test:chromium` | 使用本机 Chrome 检查布局、像素、点击、缩放和资源隔离 |
 | `pnpm render www.baidu.com` | 访问网址，将首帧导出为 `out/page.png` |
 | `pnpm render` | 无窗口导出 `out/coast.png` 和 `out/expanded.png` |
 | `pnpm check` | 类型检查和自动化测试，网络测试使用临时 HTTP 服务 |
@@ -82,7 +114,7 @@ node --test tests/modules.test.ts
 ## 延伸阅读
 
 - [内核架构](docs/architecture.md) · 网络、桌面窗口与内核的五个模块
-- [点击时序图](docs/click.svg) · 两次 DOM 写入与一次画面更新
+- [点击时序图](docs/click.svg) · 直接点击和脚本调用的微任务执行顺序
 - [小型浏览器源码导读](docs/reading.md) · 从 TypeScript 布局到 JS 引擎绑定
 
 ## 许可

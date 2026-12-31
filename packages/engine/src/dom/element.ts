@@ -15,7 +15,7 @@ export function control(node: Element) {
   if (node.tag === 'button' && (!type || type === 'submit')) return 'submit'
   if (node.tag !== 'input') return
   if (type === 'submit') return 'submit'
-  if (!type || type === 'text' || type === 'search') return 'text'
+  if (!type || ['text', 'search', 'email', 'password', 'tel', 'url'].includes(type)) return 'text'
 }
 
 export function textOf(element: Element): string {

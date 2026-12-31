@@ -1,6 +1,7 @@
 import type { Element } from './element.ts'
 
 export { createDocument } from './document.ts'
+export { createJsdomDocument } from './jsdom.ts'
 export { control, textOf, type Element } from './element.ts'
 export { selector } from './selectors.ts'
 
@@ -8,6 +9,7 @@ export type CreateDocument = (html: string) => PageDocument
 
 // All modules see the same nodes. A visible mutation increments revision synchronously.
 export interface PageDocument {
+  dispose?(): void
   readonly body: Element
   readonly documentElement: Element
   readonly styles: string[]
@@ -24,6 +26,8 @@ export interface PageDocument {
   insert(parent: Element, child: Element | string, before?: Element): void
   change(id: number, name: string, value: string): void
   setText(id: number, value: string): void
+  inlineStyle?(id: number, property: string): string
   hasForm(id: number): boolean
+  submission(id: number, base: string): { url: URL; body?: URLSearchParams } | undefined
   formURL(id: number, base: string): URL | undefined
 }

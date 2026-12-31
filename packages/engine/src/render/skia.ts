@@ -4,7 +4,7 @@ import { fillBackground } from './background.ts'
 import { px, words } from './style.ts'
 import { font } from './text.ts'
 
-export type Selection = { text: string; cursor: number; selected: boolean; fieldId?: number }
+export type Selection = { text: string; cursor: number; anchor?: number; selected: boolean; fieldId?: number }
 
 export function drawTextField(ctx: SKRSContext2D, value: string, x: number, y: number, width: number,
   selection?: Selection, hint?: string, color = '#263847') {
@@ -13,10 +13,11 @@ export function drawTextField(ctx: SKRSContext2D, value: string, x: number, y: n
   ctx.rect(x, y - 12, Math.max(0, width), 24)
   ctx.clip()
   const caret = selection ? ctx.measureText(Array.from(value).slice(0, selection.cursor).join('')).width : 0
-  const start = selection && !selection.selected ? x - Math.max(0, caret + 2 - width) : x
+  const start = selection && (!selection.selected || selection.anchor) ? x - Math.max(0, caret + 2 - width) : x
   if (selection?.selected) {
     ctx.fillStyle = '#bddafa'
-    ctx.fillRect(start, y - 10, ctx.measureText(value).width, 20)
+    const anchor = ctx.measureText(Array.from(value).slice(0, selection.anchor ?? 0).join('')).width
+    ctx.fillRect(start + Math.min(anchor, caret), y - 10, Math.abs(anchor - caret), 20)
   } else if (selection) {
     ctx.fillStyle = '#2063a8'
     ctx.fillRect(start + caret, y - 9, 1.5, 18)
@@ -62,13 +63,14 @@ function drawIcon(ctx: SKRSContext2D, box: Box) {
 
 // The native window and PNG exporter share the same drawing operations.
 export function paint(ctx: SKRSContext2D, frame: Frame, hover?: number, editing?: Selection,
-  viewport?: { top: number; bottom: number }) {
+  viewport?: { top: number; bottom: number; width?: number }) {
   ctx.lang = 'zh-CN'
   ctx.textBaseline = 'middle'
+  if (frame.surface) ctx.drawImage(frame.surface, 0, 0)
   if (frame.background) {
     ctx.save()
     ctx.fillStyle = frame.background
-    ctx.fillRect(0, 0, ctx.canvas.width, Math.max(frame.height, ctx.canvas.height))
+    ctx.fillRect(0, 0, viewport?.width ?? ctx.canvas.width, Math.max(frame.height, viewport?.bottom ?? ctx.canvas.height))
     ctx.restore()
   }
   for (const item of frame.drawings) {
@@ -121,9 +123,13 @@ export function paint(ctx: SKRSContext2D, frame: Frame, hover?: number, editing?
       }
       const area = item.content
       ctx.font = item.fieldStyle?.font ?? font(16)
-      drawTextField(ctx, node.attrs.type === 'password' ? '' : node.value ?? '',
+      const value = node.value ?? ''
+      const masked = node.attrs.type?.toLowerCase() === 'password'
+      const display = masked ? '•'.repeat(Array.from(value).length) : value
+      drawTextField(ctx, display,
         area?.x ?? x + 12, area ? area.y + area.height / 2 : y + height / 2,
-        area?.width ?? width - 24, selection, node.attrs.placeholder, item.fieldStyle?.color)
+        area?.width ?? width - 24, selection,
+        node.attrs.placeholder, item.fieldStyle?.color)
     }
     if (image) {
       ctx.clip()

@@ -1,16 +1,27 @@
 import { userAgents, webURL } from '../network/index.ts'
-import { contains, type Frame } from '../render/index.ts'
 import type { RuntimeHost, ScriptRuntime } from '../runtime/index.ts'
-import type { CreatePage, Navigation, Page } from './index.ts'
+import type { CreatePage, Navigation, Page, PageServices, PageOptions } from './index.ts'
+import type { PageDocument } from '../dom/index.ts'
 import { discoverSearch, searchURL } from './search.ts'
 import { collectResources } from './resources.ts'
+import { activationTarget, createLayout } from './layout.ts'
+import { createTasks } from './tasks.ts'
 
 export const createPage: CreatePage = async (services, html, width, options) => {
+  options.loader?.signal.throwIfAborted()
+  const doc = services.createDocument(html)
+  try {
+    return await initialize(services, doc, html, width, options)
+  } catch (error) {
+    doc.dispose?.()
+    throw error
+  }
+}
+
+async function initialize(services: PageServices, doc: PageDocument, source: string, width: number, options: PageOptions): Promise<Page> {
   const { loader, images = new Map(), startedAt = performance.now() } = options
   let height = options.height ?? 0
-  loader?.signal.throwIfAborted()
-  const doc = services.createDocument(html)
-  const [{ pictures, styleBases }, search] = await Promise.all([
+  const [{ pictures, styleBases, modules }, search] = await Promise.all([
     collectResources(doc, loader),
     loader && discoverSearch(doc, loader, services.createDocument),
   ])
@@ -20,16 +31,19 @@ export const createPage: CreatePage = async (services, html, width, options) => 
   } : undefined
   const render = await services.createRenderer(doc, pictures ?? images, !!loader, artwork)
   const errors: string[] = []
-  const timers = new Map<number, ReturnType<typeof setTimeout>>()
-  let frame: Frame
-  let version = -1
-  let frameCount = 0
+  const messages: { level: string; message: string }[] = []
+  function log(level: string, message: string) {
+    if (messages.length === 256) messages.shift()
+    messages.push({ level, message: message.slice(0, 2048) })
+  }
+  const { trace } = services
+  const layout = createLayout(doc, render, width, height, trace)
   let closed = false
   let pressed: number | undefined
   let edited: number | undefined
   let scriptFailed = false
+  let observing = false
   let address = loader?.address
-  let timerTasks = 0
   let pending: Navigation | undefined
 
   function takeNavigation() {
@@ -39,21 +53,19 @@ export const createPage: CreatePage = async (services, html, width, options) => 
   }
 
   let runtime: ScriptRuntime | undefined
+  const tasks = createTasks(loader, () => address ?? 'about:blank', (id, type, payload) => {
+    if (closed || runtime?.stopped) return
+    dispatch(id, type, payload)
+    if (!closed) page.onUpdate?.()
+  }, layout.whenPainted, trace)
   const host: RuntimeHost = {
-    timer(id, delay) {
-      if (delay < 0) {
-        clearTimeout(timers.get(id))
-        return timers.delete(id)
-      }
-      if (closed || timers.size >= 64 || ++timerTasks > 512) return false
-      timers.set(id, setTimeout(() => {
-        timers.delete(id)
-        if (closed || runtime?.stopped) return
-        dispatch(id, 'timer')
-        page.onUpdate?.()
-      }, Math.min(delay, 60000)))
-      return true
+    timer: tasks.timer, animation: tasks.animation, request: tasks.request,
+    listen: layout.listen, measure: layout.measure, report, trace,
+    onConsole(level, message) {
+      log(level, message)
+      services.onConsole?.(level, message)
     },
+    observe(enabled) { observing = enabled },
     userAgent: loader?.userAgent ?? userAgents.desktop, startedAt,
     address: () => address ?? 'about:blank',
     reload() {
@@ -78,47 +90,92 @@ export const createPage: CreatePage = async (services, html, width, options) => 
     },
   }
 
-  function commit() {
-    if (version === doc.revision) return
-    frame = render(width, height)
-    version = doc.revision
-    frameCount++
-  }
-
   function report(error: unknown) {
     scriptFailed = true
+    log('error', String(error))
     if (errors.length < 32) errors.push(String(error).replace(/[\u0000-\u001f]/g, ' ').slice(0, 200))
   }
 
-  function dispatch(id: number, type: string) {
-    if (closed || !runtime || runtime.stopped) return false
+  function notifyObservers() {
+    if (observing && runtime && !runtime.stopped) {
+      try { runtime.dispatch(0, 'observers') } catch (error) { report(error) }
+    }
+  }
+
+  let painting: Promise<void> | undefined
+  function commit() {
+    notifyObservers()
+    const next = layout.commit()
+    if (!next || next === painting) return
+    painting = next
+    void next.then(() => { if (!closed) page.onUpdate?.() }, error => { if (!closed) report(error) })
+  }
+
+  function dispatch(id: number, type: string, payload?: string) {
+    if (closed) return false
     let prevented = false
-    try { prevented = runtime.dispatch(id, type) } catch (error) { report(error) }
-    // A click and the Promise callbacks it creates share one layout pass.
-    if (!runtime.stopped) commit()
+    trace?.({ phase: 'task', event: type, node: id })
+    if (runtime && !runtime.stopped) {
+      try { prevented = runtime.dispatch(id, type, payload) } catch (error) { report(error) }
+    }
+    return finishTask() || prevented
+  }
+
+  function finishTask() {
+    commit()
     if (page.onNavigate && pending) {
       page.onNavigate(takeNavigation()!)
       return true
     }
-    return prevented
+    return false
   }
 
   function hitTest(x: number, y: number) {
     if (closed) return
-    return frame.targets.findLast(box => contains(box, x, y))?.node
+    return layout.hitTest(x, y)
   }
 
   function close() {
     if (closed) return
-    closed = true
-    for (const timer of timers.values()) clearTimeout(timer)
-    timers.clear()
-    try { runtime?.dispose() } finally { render.dispose?.() }
+    try { release() } finally { doc.dispose?.() }
   }
 
+  function release() {
+    if (closed) return
+    closed = true
+    tasks.close()
+    try { runtime?.dispose() } finally { layout.dispose() }
+    trace?.({ phase: 'close' })
+  }
+
+  let starting: Promise<void> | undefined
   const page: Page = {
-    doc, errors, hitTest, close, takeNavigation,
+    doc, source, messages, errors, hitTest, close, takeNavigation, whenPainted: layout.whenPainted,
     takeErrors() { return errors.splice(0) },
+    clearConsole() { messages.length = 0 },
+    async evaluate(command) {
+      if (closed || !command.trim()) return
+      log('input', command)
+      try {
+        if (!runtime) {
+          starting ??= services.createRuntime(doc, host).then(result => {
+            if (closed) result.dispose()
+            else runtime = result
+          })
+          await starting
+        }
+        if (closed) return
+        if (!runtime?.evaluateCommand) throw new Error('Console unavailable')
+        trace?.({ phase: 'task', event: 'console' })
+        log('result', runtime.evaluateCommand(command))
+      } catch (error) {
+        log('error', String(error))
+      }
+      if (!closed) {
+        finishTask()
+        page.onUpdate?.()
+      }
+    },
     setFragment(hash: string) {
       if (!address) return
       const url = new URL(address)
@@ -126,37 +183,39 @@ export const createPage: CreatePage = async (services, html, width, options) => 
       address = url.href
     },
     get address() { return address },
-    get frame() { return frame },
-    get frameCount() { return frameCount },
+    get frame() { return layout.frame },
+    get frameCount() { return layout.frameCount },
+    setScroll: layout.setScroll,
     resize(nextWidth: number, nextHeight = height) {
-      if (closed || (nextWidth === width && nextHeight === height)) return
+      if (closed || !layout.resize(nextWidth, nextHeight)) return
       height = nextHeight
-      width = nextWidth
       pressed = undefined
-      version = -1
-      commit()
+      dispatch(-1, 'resize')
     },
     searchURL(id) {
       if (closed || !scriptFailed) return
-      return searchURL(doc, frame, search, edited, id)
+      return searchURL(doc, layout.frame, search, edited, id)
     },
     input(id: number, value: string) {
       if (closed) return
-      const field = frame.targets.find(box => box.field && box.node.nodeId === id)?.node
+      const field = layout.frame.targets.find(box => box.field && box.node.nodeId === id)?.node
       if (!field || 'readonly' in field.attrs) return
       edited = id
-      field.value = value
+      doc.change(id, 'value', value)
       dispatch(id, 'input')
       page.onUpdate?.()
     },
     pointerDown(x: number, y: number) {
-      pressed = hitTest(x, y)?.nodeId
+      if (!closed) pressed = layout.eventTarget(x, y)?.nodeId
     },
     pointerUp(x: number, y: number) {
-      const node = hitTest(x, y)
+      if (closed) return
+      const target = layout.eventTarget(x, y)
       const previous = pressed
       pressed = undefined
-      if (!node || node.nodeId !== previous || dispatch(node.nodeId, 'click')) return
+      if (!target || target.nodeId !== previous || dispatch(target.nodeId, 'click')) return
+      const node = activationTarget(target)
+      if (!node) return
       if (node.tag === 'summary' && node.parent?.tag === 'details') {
         doc.change(node.parent.nodeId, 'open' in node.parent.attrs ? 'remove.open' : 'open', '')
         commit()
@@ -170,19 +229,23 @@ export const createPage: CreatePage = async (services, html, width, options) => 
     if (doc.scripts.length) {
       runtime = await services.createRuntime(doc, host)
       loader?.signal.throwIfAborted()
-      for (const script of doc.scripts) {
+      for (const [index, script] of doc.scripts.entries()) {
         if (runtime.stopped || pending) break
-        try { runtime.evaluate(script) } catch (error) { report(error) }
+        trace?.({ phase: 'task', event: 'script' })
+        try { runtime.evaluate(script, modules.has(index) ? 'module' : 'global') } catch (error) { report(error) }
       }
       for (const event of ['DOMContentLoaded', 'load']) {
         if (runtime.stopped) break
+        trace?.({ phase: 'task', event })
         try { runtime.dispatch(event === 'load' ? -1 : 0, event) } catch (error) { report(error) }
       }
     }
-    commit()
+    notifyObservers()
+    await layout.commit()
+    loader?.signal.throwIfAborted()
     return page
   } catch (error) {
-    close()
+    release()
     throw error
   }
 }

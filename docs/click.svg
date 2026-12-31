@@ -1,33 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 558" width="900" height="558" role="img" aria-labelledby="title desc">
-  <title id="title">一次点击中的两处写入与一帧更新</title>
-  <desc id="desc">窗口把坐标交给页面，页面查找目标并触发 JS 回调。两次写入同步修改 DOM，任务结束后统一布局并显示。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="548" viewBox="0 0 1000 548" role="img" aria-labelledby="title desc">
+  <title id="title">两种点击，微任务在不同时间执行</title>
+  <desc id="desc">直接点击时，监听器 A 返回，宿主让 QuickJS 执行微任务 M，再调用 B。脚本调用 click 时，A 和 B 先执行，外层函数返回后才执行 M。页面最终提交一帧。</desc>
   <defs>
-    <marker id="end" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8" fill="#34536a"/></marker>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 7 3.5 0 7Z" fill="#698583"/></marker>
   </defs>
-  <rect width="900" height="558" rx="16" fill="#f6f8fb"/>
-  <g font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif" fill="#172f44" text-anchor="middle" font-size="17">
-    <g fill="#e1ebf3">
-      <rect x="24" y="20" width="132" height="48" rx="9"/><rect x="209" y="20" width="142" height="48" rx="9"/>
-      <rect x="396" y="20" width="142" height="48" rx="9" fill="#cfede4"/><rect x="586" y="20" width="108" height="48" rx="9" fill="#cfede4"/><rect x="751" y="20" width="130" height="48" rx="9"/>
+  <rect width="1000" height="548" rx="18" fill="#f1f6f6"/>
+  <g font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif" fill="#142f39">
+    <text x="36" y="42" font-size="14" font-weight="650" fill="#116861">LUMA　/　调度实验</text>
+    <text x="36" y="84" font-size="29" font-weight="700">同一组监听器，微任务为什么换了位置？</text>
+    <text x="36" y="117" font-size="17" fill="#425e68">A 调用 Promise.then 安排微任务 M。QuickJS 保存任务，Luma 选择执行时机。</text>
+    <g fill="#fff" stroke="#d3e1e3">
+      <rect x="36" y="146" width="928" height="130" rx="13"/>
+      <rect x="36" y="292" width="928" height="130" rx="13"/>
     </g>
-    <g y="50" font-weight="600"><text x="90" y="50">窗口</text><text x="280" y="50">页面调度</text><text x="467" y="50">JS 与 Web API</text><text x="640" y="50">DOM</text><text x="816" y="50">渲染</text></g>
-    <path d="M90 68V488 M280 68V488 M467 68V488 M640 68V488 M816 68V488" stroke="#b6c9d3" stroke-dasharray="5 5"/>
-    <rect x="430" y="182" width="247" height="119" rx="12" fill="#d9f2eb" fill-opacity=".72"/>
-    <g stroke="#34536a" stroke-width="1.7" marker-end="url(#end)" fill="none">
-      <path d="M90 116H278"/><path d="M280 165H465"/>
-      <path d="M467 223H638"/><path d="M467 276H638"/>
-      <path d="M467 339H282" stroke-dasharray="6 4"/>
-      <path d="M280 398H814"/>
-      <path d="M816 462H92"/>
+    <g font-size="19" font-weight="650">
+      <text x="60" y="198">直接点击</text>
+      <text x="60" y="344">脚本调用 .click()</text>
     </g>
-    <text x="185" y="105">① 点击坐标</text>
-    <text x="374" y="154">② 命中按钮并派发</text>
-    <text x="553" y="212" fill="#096552">③ 修改按钮文字</text>
-    <text x="553" y="265" fill="#096552">④ 修改摘要文字</text>
-    <text x="374" y="328" font-size="15">⑤ 回调与微任务结束</text>
-    <text x="548" y="386">⑥ 读取最新 DOM，重新布局和绘制</text>
-    <text x="453" y="450">⑦ 显示新一帧</text>
-    <rect x="24" y="496" width="852" height="46" rx="8" fill="#e8edf4"/>
-    <text x="450" y="525" font-size="16">两次写入立即生效。若摘要从一行变成三行，行高为 24 px，下一段就会下移 48 px。</text>
+    <g font-size="15" fill="#526b73">
+      <text x="60" y="226">窗口派发事件</text>
+      <text x="60" y="372">回调内部再次派发</text>
+    </g>
+    <g stroke="#698583" stroke-width="2" marker-end="url(#arrow)">
+      <path d="M390 194H494"/><path d="M652 194H756"/>
+      <path d="M390 340H494"/><path d="M652 340H756"/>
+    </g>
+    <g fill="#e8f0f4">
+      <rect x="236" y="167" width="150" height="54" rx="10"/>
+      <rect x="760" y="167" width="150" height="54" rx="10"/>
+      <rect x="236" y="313" width="150" height="54" rx="10"/>
+      <rect x="498" y="313" width="150" height="54" rx="10"/>
+    </g>
+    <g fill="#ffefd6">
+      <rect x="498" y="167" width="150" height="54" rx="10"/>
+      <rect x="760" y="313" width="150" height="54" rx="10"/>
+    </g>
+    <g text-anchor="middle">
+      <g font-size="18" font-weight="650" fill="#31546a">
+        <text x="311" y="201">A　监听器</text><text x="573" y="201" fill="#914c09">M　微任务</text><text x="835" y="201">B　监听器</text>
+        <text x="311" y="347">A　监听器</text><text x="573" y="347">B　监听器</text><text x="835" y="347" fill="#914c09">M　微任务</text>
+      </g>
+      <g font-size="16" fill="#345662">
+        <text x="573" y="251">A 返回后，调用栈清空。宿主先执行微任务，再恢复事件派发。</text>
+        <text x="573" y="397">A 返回时，外层函数仍在运行。等 B 和外层函数都返回，才执行微任务。</text>
+      </g>
+    </g>
+    <rect x="36" y="443" width="928" height="76" rx="12" fill="#0a5755"/>
+    <g font-size="17" fill="#f3fffc" font-weight="600">
+      <text x="60" y="487">两次实验各提交一帧</text>
+      <text x="302" y="487">DOM 已更新</text>
+      <text x="523" y="487">排版后端计算坐标</text>
+      <text x="781" y="487">画面与点击区域同步</text>
+    </g>
+    <path d="M262 460V502 M436 481H492L485 475M492 481L485 487 M699 481H751L744 475M751 481L744 487"
+      fill="none" stroke="#80cfc4" stroke-width="1.8"/>
   </g>
 </svg>

@@ -38,7 +38,7 @@ test('anonymous CDN assets honor CORS, stylesheet bases, visibility and page-loc
     if (url.pathname === '/assets/icons.woff2') return new Response(face, {
       headers: { 'Content-Type': 'font/woff2', 'Access-Control-Allow-Origin': origin },
     })
-    return new Response(png, {
+    return new Response(new Uint8Array(png), {
       headers: { 'Content-Type': 'image/png', 'Access-Control-Allow-Origin': url.pathname === '/brand' ? '*' : 'null' },
     })
   })

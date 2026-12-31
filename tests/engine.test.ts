@@ -128,3 +128,25 @@ test('interrupt an infinite script without hanging the host', { timeout: 3000 },
   assert.match(page.errors[0]!, /interrupted/)
   assert.ok(page.frame.height > 0)
 })
+
+test('delegated clicks retain target, cancel navigation and honor once and stopPropagation', async t => {
+  const page = await openPage(`<main><a href="/next">Next</a></main><script>
+    const link = document.querySelector('a')
+    const parent = link.parentElement
+    parent.addEventListener('click', function(e) {
+      if (e.target === link && e.currentTarget === parent && this === parent) document.title += 'parent'
+      e.preventDefault()
+      e.stopPropagation()
+    }, {once: true})
+    document.addEventListener('click', () => document.title += 'doc')
+    window.addEventListener('click', () => document.title += 'window')
+  </script>`, 420)
+  t.after(page.close)
+  page.pointerDown(3, 3)
+  assert.equal(page.pointerUp(3, 3), undefined)
+  assert.equal(page.doc.title, 'parent')
+  page.pointerDown(3, 3)
+  assert.equal(page.pointerUp(3, 3)?.tag, 'a')
+  assert.equal(page.doc.title, 'parentdocwindow')
+  assert.deepEqual(page.errors, [])
+})

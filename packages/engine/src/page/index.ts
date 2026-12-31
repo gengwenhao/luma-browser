@@ -1,7 +1,7 @@
 import type { CreateDocument, Element, PageDocument } from '../dom/index.ts'
 import type { NetworkDocument } from '../network/index.ts'
 import type { CreateRenderer, Frame, ImageFiles } from '../render/index.ts'
-import type { CreateRuntime } from '../runtime/index.ts'
+import type { ConsoleSink, CreateRuntime, Trace } from '../runtime/index.ts'
 
 export { createPage } from './page.ts'
 
@@ -9,6 +9,8 @@ export interface PageServices {
   readonly createDocument: CreateDocument
   readonly createRuntime: CreateRuntime
   readonly createRenderer: CreateRenderer
+  readonly trace?: Trace
+  readonly onConsole?: ConsoleSink
 }
 
 export interface PageOptions {
@@ -23,16 +25,22 @@ export type Navigation = { address: string; replace: boolean }
 
 export interface Page {
   readonly doc: PageDocument
+  readonly source: string
+  readonly messages: readonly { level: string; message: string }[]
+  clearConsole(): void
+  evaluate(source: string): Promise<void>
   readonly errors: readonly string[]
   readonly address: string | undefined
   readonly frame: Frame
   readonly frameCount: number
+  whenPainted(): Promise<void>
   onUpdate?: () => void
   onNavigate?: (navigation: Navigation) => void
   onHistory?: (url: string, replace: boolean) => void
   takeErrors(): string[]
   takeNavigation(): Navigation | undefined
   setFragment(hash: string): void
+  setScroll?(y: number): void
   resize(width: number, height?: number): void
   searchURL?(id: number): URL | undefined
   input(id: number, value: string): void

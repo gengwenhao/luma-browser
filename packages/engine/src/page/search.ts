@@ -11,9 +11,11 @@ export async function discoverSearch(doc: PageDocument, loader: NetworkDocument,
     const xml = await loader.text(src.href, 'opensearch')
     if (!xml || xml.length > 16384 || /<!DOCTYPE/i.test(xml)) return
     const description = parse(xml)
-    const result = description.querySelectorAll('opensearchdescription url')
-      .find(node => node.attrs.type === 'text/html' && (node.attrs.method ?? 'get').toLowerCase() === 'get')
-    const template = result?.attrs.template
+    let template: string | undefined
+    try {
+      template = description.querySelectorAll('opensearchdescription url')
+        .find(node => node.attrs.type === 'text/html' && (node.attrs.method ?? 'get').toLowerCase() === 'get')?.attrs.template
+    } finally { description.dispose?.() }
     if (!template || !/\?[\w.-]+=\{searchTerms\}$/.test(template)) return
     const target = webURL(template, src.href)
     const params = [...target.searchParams]

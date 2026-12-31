@@ -8,6 +8,7 @@ export { font } from './text.ts'
 export type ImageFiles = ReadonlyMap<string, Buffer>
 export type Renderer = {
   (width: number, height: number): Frame
+  present?(width: number, height: number): Promise<Frame>
   dispose?(): void
 }
 export interface Artwork {
@@ -26,4 +27,10 @@ export type CreateRenderer = (
 export const createRenderer: CreateRenderer = async (doc, images, reading, artwork) => {
   const { createTaffyRenderer } = await import('./renderer.ts')
   return createTaffyRenderer(doc, images, reading, artwork)
+}
+
+// The optional renderer is loaded only when explicitly selected by the caller.
+export const createChromiumRenderer: CreateRenderer = async (...args) => {
+  const { createChromiumRenderer } = await import('./chromium/renderer.ts')
+  return createChromiumRenderer(...args)
 }

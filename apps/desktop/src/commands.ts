@@ -46,3 +46,17 @@ export function shortcut(e: Modifiers, editing: boolean): Command | number | und
   }
   return keys[key]
 }
+
+const webKeys: Record<string, string> = {
+  left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', return: 'Enter', enter: 'Enter',
+  tab: 'Tab', escape: 'Escape', backspace: 'Backspace', delete: 'Delete', home: 'Home', end: 'End',
+  pageUp: 'PageUp', pageDown: 'PageDown', space: ' ',
+}
+
+// Browser shortcuts, the address bar and panels consume their own keystrokes.
+export function pageKey(e: Modifiers & { capslock?: number; repeat?: number }) {
+  if (!e.key || e.super || e.ctrl && !e.altgr) return
+  let key = webKeys[e.key]
+  if (e.key.length === 1) key = !!e.shift !== !!e.capslock ? e.key.toUpperCase() : e.key
+  if (key) return { key, shiftKey: !!e.shift, altKey: !!e.alt, repeat: !!e.repeat }
+}

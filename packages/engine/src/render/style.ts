@@ -2,7 +2,9 @@ import postcss, { type ChildNode } from 'postcss'
 import { selector, type Element } from '../dom/index.ts'
 
 export type Props = Record<string, string>
-const maxRules = 8192
+// A shadow tree inherits the host's custom properties across its style scope.
+const variables = new WeakMap<Props, Props>()
+const maxRules = 32768
 type Rule = { order: number; matches: (node: Element) => boolean; priority: number; values: Props; queries: string[] }
 const inherited = ['font-family', 'font-size', 'font-weight', 'color', 'line-height', 'letter-spacing', 'text-align', 'white-space', 'visibility', 'pointer-events', 'fill']
 
@@ -45,6 +47,15 @@ function declarations(nodes: ChildNode[], important: boolean) {
         props[prefix + 'left'] = axis ? a : d
       }
     }
+    if (key === 'flex') {
+      // Expand here, before cascading. A later flex:none must clear a previous zero basis.
+      const [a, b, c] = words(value)
+      const numeric = (v?: string) => v !== undefined && Number.isFinite(+v)
+      props['flex-grow'] = value === 'none' || value === 'initial' ? '0' : numeric(a) ? a! : '1'
+      props['flex-shrink'] = value === 'none' ? '0' : numeric(b) ? b! : '1'
+      props['flex-basis'] = value === 'none' || value === 'initial' ? 'auto'
+        : numeric(a) ? c ?? (numeric(b) ? '0%' : b ?? '0%') : a ?? 'auto'
+    }
     if (key === 'gap') {
       const [row, column = row] = words(value)
       if (row && column) Object.assign(props, { 'row-gap': row, 'column-gap': column })
@@ -60,8 +71,29 @@ function parse(source: string) {
   try { return postcss.parse(source).nodes } catch { return [] }
 }
 
-function media(query: string, width: number, height: number) {
-  return query.split(',').some(group => group.trim().split(/\s+and\s+/i).every(test => {
+// CSS.supports() and @supports use the same set of layout capabilities.
+export function supports(condition: string): boolean {
+  if (condition.length > 1024) return false
+  const test = condition.trim().toLowerCase()
+  if (test.startsWith('not ')) return !supports(test.slice(4))
+  const simple = test.replace(/^\((.+)\)$/, '$1')
+  const colon = simple.indexOf(':')
+  if (colon < 1) return false
+  const property = simple.slice(0, colon).trim(), value = simple.slice(colon + 1).trim()
+  if (!value || /[;{}]/.test(value)) return false
+  if (property.startsWith('--')) return true
+  if (property === 'display') return /^(?:none|contents|block|inline|inline-block|(?:inline-)?(?:flex|grid))$/.test(value)
+  if (property === 'position') return /^(?:relative|absolute|fixed|static)$/.test(value)
+  if (/^(?:(?:min-|max-)?(?:width|height)|gap|margin|padding)$/.test(property)) {
+    return /^(?:auto|0|[\d.]+(?:px|%|em|rem|vw|vh)|(?:var|calc)\(.+\))$/.test(value)
+  }
+  return false
+}
+
+export function media(query: string, width: number, height: number) {
+  return query.toLowerCase().split(',').some(group => group.trim().split(/\s+and\s+/i).every(test => {
+    if (/^\(\s*orientation\s*:\s*(landscape|portrait)\s*\)$/.test(test)) return test.includes('landscape') === (width > height)
+    if (/^\(\s*(prefers-color-scheme:\s*light|prefers-reduced-motion:\s*no-preference|hover:\s*hover|pointer:\s*fine)\s*\)$/.test(test)) return true
     if (test === 'all' || test === 'screen' || test === 'only screen') return true
     const bound = /^\(\s*(min|max)-(width|height)\s*:\s*([\d.]+)px\s*\)$/.exec(test)
     if (!bound) return false
@@ -70,7 +102,7 @@ function media(query: string, width: number, height: number) {
   }))
 }
 
-function resolve(raw: string, props: Props, width: number, height: number, em: number, useViewport: () => void) {
+function resolve(raw: string, props: Props, width: number, height: number, em: number, rem: number, useViewport: () => void) {
   let value = raw
   for (let i = 0; i < 8 && value.includes('var('); i++) {
     value = value.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*))?\)/g,
@@ -80,7 +112,7 @@ function resolve(raw: string, props: Props, width: number, height: number, em: n
   if (value.includes('var(')) return ''
   value = value.replace(/(-?(?:\d*\.)?\d+)(rem|em|vw|d?vh)\b/g, (_, number, unit) => {
     if (unit === 'vw' || unit.endsWith('vh')) useViewport()
-    const scale = unit === 'em' ? em : unit === 'rem' ? 16 : unit === 'vw' ? width / 100 : height / 100
+    const scale = unit === 'em' ? em : unit === 'rem' ? rem : unit === 'vw' ? width / 100 : height / 100
     return Number(number) * scale + 'px'
   })
   // Reduce grouped lengths inside calc without evaluating page-supplied code.
@@ -132,6 +164,9 @@ export function styleSheet(sources: string[], defaults = '', onFont?: (nodes: Ch
   function addRules(nodes: ChildNode[], base: number, conditions: string[] = []) {
     for (const rule of nodes) {
       if (order >= maxRules || conditions.length > 8) return
+      if (rule.type === 'atrule' && rule.name === 'supports' && rule.nodes && supports(rule.params)) {
+        addRules(rule.nodes, base, conditions)
+      }
       if (rule.type === 'atrule' && rule.name === 'media' && rule.nodes) {
         queries.add(rule.params)
         addRules(rule.nodes, base, [...conditions, rule.params])
@@ -182,12 +217,15 @@ export function styleSheet(sources: string[], defaults = '', onFont?: (nodes: Ch
     const active = new Set([...queries].filter(query => media(query, width, height)))
     type Size = { width?: number; height?: number; relative?: boolean }
     const definite = new WeakMap<Props, Size>()
+    let rem = 16
     let dependent = false
     const useViewport = () => { dependent = true }
     function style(node: Element, parent: Props): Props {
-      const props: Props = Object.create(null)
+      // Share inherited variables. Copying thousands of tokens per descendant makes
+      // both layout and resize proportional to the size of the site's entire theme.
+      const inheritedVars = variables.get(parent) ?? null
+      const props: Props = Object.create(inheritedVars)
       for (const key of inherited) if (parent[key]) props[key] = parent[key]
-      for (const key in parent) if (key.startsWith('--')) props[key] = parent[key]!
       if (node.tag === 'button') props['text-align'] = 'center'
       if (['table', 'th', 'td'].includes(node.tag) && node.attrs.width && /^\d+%?$/.test(node.attrs.width)) {
         props.width = node.attrs.width.endsWith('%') ? node.attrs.width : node.attrs.width + 'px'
@@ -214,18 +252,30 @@ export function styleSheet(sources: string[], defaults = '', onFont?: (nodes: Ch
       if (node.style?.background) props['background-color'] = node.style.background
       for (const values of important) Object.assign(props, values)
       Object.assign(props, style?.[1])
-      for (const key of Object.keys(props)) {
+      let scope = inheritedVars
+      const keys = Object.keys(props)
+      for (const key of keys) {
         if (props[key] === 'inherit') {
           if (parent[key]) props[key] = parent[key]
           else delete props[key]
         }
+        if (key.startsWith('--') && props[key] != null) {
+          if (scope === inheritedVars) scope = Object.create(inheritedVars) as Props
+          scope![key] = props[key]!
+        }
       }
+      if (scope) variables.set(props, scope)
       const parentSize = px(parent['font-size'], 16)
-      const size = resolve(props['font-size'] ?? '16px', props, width, height, parentSize, useViewport)
+      const size = resolve(props['font-size'] ?? '16px', props, width, height, parentSize, node.tag === 'html' ? 16 : rem, useViewport)
       const em = Math.max(1, Math.min(192, px(size, parentSize, parentSize)))
       props['font-size'] = em + 'px'
-      for (const key in props) {
-        if (!key.startsWith('--')) props[key] = resolve(props[key]!, props, width, height, em, useViewport)
+      if (node.tag === 'html') rem = em
+      for (const key of keys) {
+        if (key.startsWith('--') || props[key] === undefined) continue
+        const value = resolve(props[key]!, props, width, height, em, rem, useViewport)
+        if (value) props[key] = value
+        else if (inherited.includes(key) && parent[key]) props[key] = parent[key]
+        else delete props[key]
       }
       // Resolve percentage arithmetic only along a chain of definite containing sizes.
       const base = definite.get(parent) ?? { width, height, relative: true }

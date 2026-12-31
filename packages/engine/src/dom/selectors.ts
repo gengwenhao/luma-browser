@@ -1,4 +1,4 @@
-import type { Element } from './element.ts'
+import { checked, isCheckable, optionSelected, type Element } from './element.ts'
 
 type Matcher = (node: Element) => boolean
 
@@ -6,6 +6,7 @@ function simple(token: string): Matcher | undefined {
   if (token === '*') return () => true
   if (token === ':root') return node => !node.parent
   if (token === ':empty') return node => !node.children.length
+  if (token === ':checked') return node => node.tag === 'option' ? optionSelected(node) : isCheckable(node) && checked(node)
   if (token === ':disabled') return node => 'disabled' in node.attrs
   if (token === ':first-child' || token === ':last-child') {
     return node => {

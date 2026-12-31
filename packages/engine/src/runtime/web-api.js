@@ -1,92 +1,18 @@
 // This file is evaluated inside QuickJS. Node objects never become page globals.
-((bridge, createEvents, installNetwork, installGeometry) => {
-  const { find, read, write, mutate, encode, timer, history: historyChange, navigate, reload: reloadPage, report } = bridge
-  const ids = new WeakMap()
-  const nodes = (selector, root) => JSON.parse(find(String(selector), 2, root)).map(wrap)
-  const content = value => ids.get(value) ?? String(value)
-  const dataKey = key => 'data-' + String(key).replace(/[A-Z]/g, c => '-' + c.toLowerCase())
-  const wrappers = new Map()
-  const { attach: events, start } = createEvents(wrap, bridge)
-  const geometry = installGeometry(ids, bridge)
-  const settle = installNetwork(bridge)
+((bridge, createEvents, installNetwork, installGeometry, installDOM, installMutations, createComponents, installBody, installModules, installTraversal, ...extensions) => {
+  const { read, timer, history: historyChange, reload: reloadPage, report } = bridge
+  const { doc, start, geometry, ids } = installDOM(bridge, createEvents, installGeometry, installMutations, createComponents, installTraversal)
+  const settle = installNetwork(bridge, installBody)
+  const imported = installModules(bridge)
   const callbacks = new Map()
   let nextTimer = 1
 
-  function wrap(id) {
-    if (!id) return null
-    if (wrappers.has(id)) return wrappers.get(id)
-    const get = name => read(id, name)
-    const set = (name, value) => write(id, name, String(value ?? ''))
-    const classes = () => new Set(get('class').split(/\s+/).filter(Boolean))
-    function changeClass(name, present) {
-      const list = classes()
-      if (present) list.add(name)
-      else list.delete(name)
-      set('class', [...list].join(' '))
-      return present
-    }
-    const property = key => 'style.' + String(key).replace(/[A-Z]/g, c => '-' + c.toLowerCase())
-    const node = events({
-      get parentElement() { return wrap(get('parent')) },
-      get parentNode() { return this.parentElement ?? (this === doc.documentElement ? doc : null) },
-      get tagName() { return get('tagName') },
-      get id() { return get('id') },
-      set id(value) { set('id', value) },
-      get textContent() { return get('textContent') },
-      set textContent(value) { set('textContent', value) },
-      get innerText() { return get('textContent') },
-      set innerText(value) { set('textContent', value) },
-      get name() { return get('name') },
-      set name(value) { set('name', value) },
-      get value() { return get('value') },
-      set value(value) { set('value', value) },
-      get hidden() { return !!get('hidden') },
-      set hidden(value) { set('hidden', value ? 'hidden' : '') },
-      get className() { return get('class') },
-      set className(value) { set('class', value) },
-      classList: {
-        contains: name => classes().has(name),
-        add(...names) { for (const name of names) changeClass(name, true) },
-        remove(...names) { for (const name of names) changeClass(name, false) },
-        toggle(name, force) { return changeClass(name, force === undefined ? !classes().has(name) : !!force) },
-      },
-      style: new Proxy({}, {
-        get: (_, key) => get(property(key)),
-        set: (_, key, value) => { set(property(key), value); return true },
-      }),
-      querySelector: name => wrap(find(String(name), 0, id)),
-      querySelectorAll: name => nodes(name, id),
-      cloneNode: deep => wrap(mutate('clone', id, Number(!!deep))),
-      append(...items) { for (const item of items) mutate('append', id, content(item)) },
-      appendChild(item) { this.append(item); return item },
-      before(...items) { for (const item of items) mutate('before', id, content(item)) },
-      dataset: new Proxy({}, {
-        get: (_, key) => read(id, 'attr.' + dataKey(key)) ?? undefined,
-        set: (_, key, value) => { set(dataKey(key), value); return true },
-        deleteProperty: (_, key) => { set('remove.' + dataKey(key), ''); return true },
-      }),
-      get src() { return get('src') },
-      set src(value) { set('src', value) },
-      get alt() { return get('alt') },
-      set alt(value) { set('alt', value) },
-      get type() { return get('type') },
-      set type(value) { set('type', value) },
-      getAttribute: name => read(id, 'attr.' + String(name)),
-      hasAttribute: name => read(id, 'attr.' + String(name)) !== null,
-      removeAttribute: name => set('remove.' + String(name), ''),
-      setAttribute: (name, value) => set(String(name), value),
-    }, id)
-    if (node.tagName === 'VIDEO' || node.tagName === 'AUDIO') {
-      node.paused = true
-      node.pause = () => { node.paused = true }
-      node.play = () => Promise.reject(new Error('Media playback is not supported'))
-    }
-    geometry.attach(node, id)
-    ids.set(node, id)
-    wrappers.set(id, node)
-    return node
+  function navigate(url, replace) {
+    const before = read(0, 'href')
+    bridge.navigate(url, replace)
+    // Fragment navigation updates the active entry immediately. The page queues hashchange.
+    if (read(0, 'href') !== before) globalThis.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
   }
-
   const location = {
     get href() { return read(0, 'href') },
     set href(value) { navigate(String(value), 0) },
@@ -96,25 +22,17 @@
     toString() { return this.href },
   }
   for (const name of ['origin', 'host', 'hostname', 'port', 'protocol', 'pathname', 'search', 'hash']) {
-    Object.defineProperty(location, name, { get: () => read(0, name) })
+    Object.defineProperty(location, name, {
+      get: () => read(0, name),
+      set: name === 'origin' ? undefined : value => {
+        const next = new URL(location.href)
+        next[name] = value
+        if (name !== 'hash' || next.href !== location.href) location.assign(next.href)
+      },
+    })
   }
-  const query = name => wrap(find(String(name), 0))
-  const doc = events({
-    getElementById: name => wrap(find(String(name), 1)),
-    querySelector: query,
-    querySelectorAll: name => nodes(name, 0),
-    createElement: tag => wrap(mutate('create', 0, String(tag))),
-    createTextNode: value => ({ textContent: String(value), toString() { return this.textContent } }),
-    body: query('body'),
-    documentElement: query('html'),
-    get title() { return read(0, 'title') },
-    set title(value) { write(0, 'title', String(value)) },
-    readyState: 'loading',
-  }, 0)
-
-  globalThis.TextEncoder = class TextEncoder {
-    get encoding() { return 'utf-8' }
-    encode(value = '') { return new Uint8Array(encode(String(value))) }
+  globalThis.DOMException = class DOMException extends Error {
+    constructor(message = '', name = 'Error') { super(message); this.name = name }
   }
   globalThis.window = globalThis
   globalThis.document = doc
@@ -126,19 +44,82 @@
   }
   console.assert = (condition, ...args) => { if (!condition) console.error('Assertion failed', ...args) }
   const timeOrigin = read(0, 'timeOrigin')
+  const entries = []
+  const timing = {
+    navigationStart: Math.floor(timeOrigin), responseStart: Math.floor(read(0, 'responseStart')),
+    responseEnd: Math.floor(read(0, 'responseEnd')), domLoading: Date.now(), domInteractive: 0,
+    domContentLoadedEventStart: 0, domContentLoadedEventEnd: 0, domComplete: 0, loadEventStart: 0, loadEventEnd: 0,
+  }
+  function entry(name, entryType, startTime, duration) {
+    const item = { name: String(name), entryType, startTime, duration }
+    if (entries.length === 256) entries.shift()
+    entries.push(item)
+    return item
+  }
+  function markTime(mark, fallback) {
+    if (mark == null) return fallback
+    if (typeof mark === 'number') return mark
+    if (Object.hasOwn(timing, mark) && timing[mark]) return timing[mark] - timing.navigationStart
+    const found = entries.findLast(e => e.entryType === 'mark' && e.name === mark)
+    if (!found) throw new Error('Unknown performance mark')
+    return found.startTime
+  }
+  function clear(type, name) {
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const e = entries[i]
+      if (e.entryType === type && (name === undefined || e.name === name)) entries.splice(i, 1)
+    }
+  }
   globalThis.performance = {
+    timing,
+    navigation: { type: 0, redirectCount: read(0, 'redirectCount') },
+    mark(name, options) { return entry(name, 'mark', options?.startTime ?? this.now(), 0) },
+    measure(name, start, end) {
+      const from = markTime(typeof start === 'object' ? start.start : start, 0)
+      return entry(name, 'measure', from, markTime(typeof start === 'object' ? start.end : end, this.now()) - from)
+    },
+    getEntries() { return entries.slice() },
+    getEntriesByName(name, type) { return entries.filter(e => e.name === name && (!type || e.entryType === type)) },
+    getEntriesByType(type) { return entries.filter(e => e.entryType === type) },
+    clearMarks(name) { clear('mark', name) },
+    clearMeasures(name) { clear('measure', name) },
     get timeOrigin() { return timeOrigin },
     now() { return read(0, 'now') },
   }
   const userAgent = read(0, 'userAgent')
-  Object.defineProperty(globalThis, 'navigator', { value: { get userAgent() { return userAgent } } })
+  const platform = userAgent.includes('Macintosh') ? 'MacIntel' : userAgent.includes('Windows') ? 'Win32' : 'Linux x86_64'
+  const language = read(0, 'language')
+  Object.defineProperty(globalThis, 'navigator', { value: {
+    get userAgent() { return userAgent }, platform, appName: 'Netscape', appVersion: userAgent.replace(/^Mozilla\//, ''),
+    language, languages: [language], vendor: '', maxTouchPoints: 0, onLine: true,
+  } })
+  for (const name of ['load', 'resize', 'scroll', 'error', 'message', 'popstate', 'hashchange', 'unload']) globalThis['on' + name] = null
   for (const object of [doc, globalThis]) {
     Object.defineProperty(object, 'location', { get: () => location, set: value => location.assign(value) })
   }
-  events(globalThis, -1)
+  globalThis.self = globalThis.parent = globalThis.top = globalThis
+  // Keep structured data, including cycles, in this document's realm.
+  const states = [null]
+  let state = null
+  function changeState(next, url, replace) {
+    const clone = structuredClone(next)
+    try { historyChange(url == null || url === '' ? location.href : String(url), replace) }
+    catch { throw new DOMException('Invalid history URL', 'SecurityError') }
+    const key = read(0, 'historyState')
+    if (!key) return
+    states[key] = clone
+    if (!replace) states.length = key + 1
+    state = structuredClone(clone)
+  }
   globalThis.history = {
-    pushState(_state, _title, url) { if (url != null) historyChange(String(url), 0) },
-    replaceState(_state, _title, url) { if (url != null) historyChange(String(url), 1) },
+    get state() { return read(0, 'historyState') ? state : null },
+    get length() { return read(0, 'historyLength') },
+    scrollRestoration: 'auto',
+    back() { bridge.go(-1) },
+    forward() { bridge.go(1) },
+    go(delta = 0) { delta |= 0; if (delta) bridge.go(delta); else location.reload() },
+    pushState(next, _title, url) { changeState(next, url, 0) },
+    replaceState(next, _title, url) { changeState(next, url, 1) },
   }
   function schedule(repeat, fn, delay = 0, ...args) {
     if (typeof fn !== 'function') throw new TypeError('Expected a callback')
@@ -157,24 +138,47 @@
     timer(Number(id), -1)
   }
 
-  const resolved = Promise.resolve()
+  globalThis.requestIdleCallback = (fn, options = {}) => {
+    if (typeof fn !== 'function') throw new TypeError('Expected a callback')
+    const timeout = performance.now() + (options.timeout ?? Infinity)
+    return setTimeout(() => {
+      const start = performance.now()
+      fn({ didTimeout: start >= timeout, timeRemaining: () => Math.max(0, 12 - (performance.now() - start)) })
+    }, Math.min(16, options.timeout ?? 16))
+  }
+  globalThis.cancelIdleCallback = clearTimeout
+
+  // Polyfills may wrap Promise.prototype.then using queueMicrotask itself.
+  const enqueue = Promise.prototype.then.bind(Promise.resolve())
   globalThis.queueMicrotask = fn => {
     if (typeof fn !== 'function') throw new TypeError('Expected a callback')
-    resolved.then(() => { try { fn() } catch (error) { report(String(error)) } })
+    enqueue(() => { try { fn() } catch (error) { report(String(error)) } })
   }
+
+  for (const install of extensions) install(bridge, ids)
 
   // next() is called from Node. Only external event dispatch yields between listeners.
-  function* task(id, type, payload) {
+  function* task(id, type, payload, bytes) {
     if (type === 'timer') {
       callbacks.get(id)?.()
-    } else if (type === 'fetch') settle(id, payload)
+    } else if (type === 'fetch') settle(id, payload, bytes)
+    else if (type === 'module') imported(id, payload)
     else if (type === 'animation') yield* geometry.frame(payload)
     else if (type === 'observers') yield* geometry.notify()
-    else return yield* start(id, type)
+    else {
+      if (type === 'resize') geometry.mediaChanged()
+      if (type === 'popstate') state = structuredClone(states[read(0, 'historyState')])
+      if (type === 'DOMContentLoaded') timing.domInteractive = timing.domContentLoadedEventStart = Date.now()
+      if (type === 'load' && id === -1) timing.domComplete = timing.loadEventStart = Date.now()
+      const canceled = yield* start(id, type, payload)
+      if (type === 'DOMContentLoaded') timing.domContentLoadedEventEnd = Date.now()
+      if (type === 'load' && id === -1) timing.loadEventEnd = Date.now()
+      return canceled
+    }
   }
 
-  return (id, type, payload) => {
-    const work = task(id, type, payload)
+  return (id, type, payload, bytes) => {
+    const work = task(id, type, payload, bytes)
     return () => {
       const step = work.next()
       return step.done ? Number(!!step.value) : -1

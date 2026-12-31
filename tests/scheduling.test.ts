@@ -8,6 +8,23 @@ function click(page: Page, id: string) {
   return page.pointerUp(box.x + 2, box.y + 2)
 }
 
+test('growing WASM memory during a Promise job still lets the page close and other scripts run', async t => {
+  const other = await openPage('<script>window.name = "other"</script>', 500)
+  t.after(other.close)
+  const page = await openPage(`<script>
+    Promise.resolve().then(() => {
+      const items = []
+      for (let i = 0; i < 170000; i++) items.push({ i })
+      document.title = String(items.length)
+    })
+  </script>`, 500)
+  assert.deepEqual(page.errors, [])
+  assert.equal(page.doc.title, '170000')
+  page.close()
+  await other.evaluate('document.title = name')
+  assert.equal(other.doc.title, 'other')
+})
+
 test('an external event checkpoints between listeners, a nested click waits for the caller', async t => {
   const trace: TraceStep[] = []
   const engine = createEngine({ trace: step => trace.push(step) })

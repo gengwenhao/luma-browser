@@ -18,10 +18,13 @@ export interface PageOptions {
   images?: ImageFiles
   loader?: NetworkDocument
   startedAt?: number
+  session?: object
 }
 
 export type CreatePage = (services: PageServices, html: string, width: number, options: PageOptions) => Promise<Page>
 export type Navigation = { address: string; replace: boolean }
+
+export type KeyboardModifiers = { ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; metaKey?: boolean; repeat?: boolean }
 
 export interface Page {
   readonly doc: PageDocument
@@ -35,15 +38,21 @@ export interface Page {
   readonly frameCount: number
   whenPainted(): Promise<void>
   onUpdate?: () => void
+  onScroll?: (y: number) => void
   onNavigate?: (navigation: Navigation) => void
-  onHistory?: (url: string, replace: boolean) => void
+  readonly historyEntries: readonly string[]
+  onHistory?: (url: string, replace: boolean, delta?: number) => void
+  onTraverse?: (delta: number) => void
+  traverse(delta: number): boolean
   takeErrors(): string[]
   takeNavigation(): Navigation | undefined
   setFragment(hash: string): void
   setScroll?(y: number): void
   resize(width: number, height?: number): void
   searchURL?(id: number): URL | undefined
-  input(id: number, value: string): void
+  input(id: number, value: string, inputType?: string, data?: string | null): void
+  key(id: number, type: 'keydown' | 'keyup', key: string, options?: KeyboardModifiers): boolean
+  submit(id: number, fromButton: boolean): boolean
   hitTest(x: number, y: number): Element | undefined
   pointerDown(x: number, y: number): void
   pointerUp(x: number, y: number): Element | undefined

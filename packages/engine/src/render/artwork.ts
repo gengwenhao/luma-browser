@@ -39,7 +39,7 @@ export function pageArtwork(resources: Artwork, images: Map<string, Image>) {
       if ('hidden' in node.attrs || ['script', 'style', 'noscript', 'template'].includes(node.tag)) return
       const css = style(node, parent)
       if (css.display === 'none' || css.visibility === 'hidden') return
-      const src = node.tag === 'img' ? node.attrs.src : node.tag === 'video' ? node.attrs.poster : undefined
+      const src = node.tag === 'img' ? node.picture?.src ?? node.attrs.src : node.tag === 'video' ? node.attrs.poster : undefined
       if (src && !images.has(src)) sources.add(src)
       const name = family(css['font-family'])
       if (faces.has(name) && node.children.some(child => typeof child === 'string' && child.trim())) names.add(name)

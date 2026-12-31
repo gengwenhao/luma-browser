@@ -36,6 +36,10 @@
   "devDependencies": {
     "@luma/engine": "workspace:*",
     "@types/node": "^22.18.0",
-    "typescript": "5.9.3"
+    "esbuild": "0.27.7",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vue": "3.5.48"
   }
 }

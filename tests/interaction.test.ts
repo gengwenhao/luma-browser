@@ -187,3 +187,97 @@ test('search fallback rejects unrelated fields, working scripts and ambiguous or
     app.close()
   }
 })
+
+test('Enter dispatches cancellable keyboard and submit events before navigation', async t => {
+  const { app, requests, click } = await visit(t, `<form action="/send" id="form">
+    <input id="edit" name="q"><button id="send">Search</button></form>
+    <script>
+      const field = document.getElementById('edit')
+      field.onkeydown = e => { document.title = e.key + e.keyCode; if (field.value === 'cancel') e.preventDefault() }
+      field.onkeyup = e => { document.title += '/' + e.code }
+      field.form.onsubmit = e => {
+        e.preventDefault()
+        document.title += '/' + (e.submitter?.id || 'submit')
+        field.value = ''
+      }
+    </script>`)
+  await click('edit')
+  app.edit('insert', 'cancel')
+  await app.enter()
+  assert.equal(app.title, 'Enter13/Enter')
+  app.edit('insert', '!')
+  await app.enter()
+  assert.equal(app.title, 'Enter13/submit/Enter')
+  assert.equal(app.editor?.text, '')
+  await click('send')
+  assert.equal(app.title, 'Enter13/submit/Enter/send')
+  assert.equal(requests.length, 1)
+  assert.deepEqual(app.page.errors, [])
+})
+
+test('router history keeps the current document, state, form data and back/forward order', async t => {
+  const { app, requests, click } = await visit(t, `<input id="q"><button id="filter">Filter</button><script>
+    history.replaceState({filter:'all'}, '', location.href)
+    document.querySelector('button').onclick = () => {
+      const next = {filter:'active'}
+      history.pushState(next, '', '/active')
+      next.filter = 'wrong'
+    }
+    onpopstate = e => { document.title = e.state.filter + ':' + location.pathname + ':' + (e.state === history.state) }
+  </script>`)
+  const page = app.page
+  await click('q')
+  app.edit('insert', 'keep me')
+  await click('filter')
+  assert.ok(app.address.endsWith('/active'))
+  await app.go('back')
+  assert.equal(app.title, 'all:/:true')
+  await app.go('forward')
+  assert.equal(app.title, 'active:/active:true')
+  assert.equal(page.doc.getElementById('q')!.value, 'keep me')
+  assert.equal(app.page, page)
+  assert.equal(requests.length, 1)
+  await page.evaluate(`try { history.pushState(0, '', 'https://example.invalid/') } catch (e) { document.title = e.name }`)
+  assert.equal(app.title, 'SecurityError')
+  assert.ok(app.address.endsWith('/active'))
+  await app.go('back')
+  await page.evaluate(`history.pushState(null, '', '?sort=new')`)
+  assert.equal(app.can('forward'), false)
+  assert.deepEqual(page.errors, [])
+})
+
+test('hash routing and script traversal reuse the page and deliver events in order', { timeout: 5000 }, async t => {
+  const { app, requests } = await visit(t, `<script>
+    const seen = []
+    onpopstate = () => seen.push('pop')
+    onhashchange = e => {
+      seen.push(new URL(e.oldURL).hash + '>' + new URL(e.newURL).hash)
+      document.title = seen.join('|')
+    }
+  </script>`)
+  async function navigate(script: string, expected: string) {
+    const done = new Promise<void>(resolve => { app.onUpdate = () => { if (app.title === expected) resolve() } })
+    await app.page.evaluate(script)
+    await done
+  }
+  await navigate("location.hash = 'done'", 'pop|>#done')
+  await navigate("history.back()", 'pop|>#done|pop|#done>')
+  await navigate("history.go(1)", 'pop|>#done|pop|#done>|pop|>#done')
+  assert.equal(requests.length, 1)
+  assert.equal(new URL(app.address).hash, '#done')
+  assert.deepEqual(app.page.errors, [])
+})
+
+test('canceling beforeinput leaves both the editor and field unchanged', async t => {
+  const { app, click } = await visit(t, `<input id="q"><script>
+    const q = document.querySelector('input')
+    q.onbeforeinput = event => { if (event.data === 'skip') event.preventDefault() }
+    q.oninput = event => { document.title = [event.inputType, event.data, q.value].join('|') }
+  </script>`)
+  await click('q')
+  app.edit('insert', 'go')
+  app.edit('insert', 'skip')
+  assert.equal(app.title, 'insertText|go|go')
+  assert.equal(app.editor?.text, 'go')
+  assert.equal(app.page.doc.getElementById('q')!.value, 'go')
+})

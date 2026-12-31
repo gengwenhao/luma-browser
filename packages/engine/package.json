@@ -18,13 +18,15 @@
   "dependencies": {
     "@fontsource-variable/noto-sans-sc": "5.3.2",
     "@napi-rs/canvas": "1.2.1",
+    "es-module-lexer": "2.3.2",
     "image-size": "2.4.0",
     "jsdom": "31.0.0",
     "parse5": "8.1.1",
     "playwright-core": "1.63.0",
     "postcss": "8.5.35",
     "quickjs-emscripten": "0.32.0",
-    "taffy-layout": "4.1.1"
+    "taffy-layout": "4.1.1",
+    "web-streams-polyfill": "4.5.1"
   },
   "devDependencies": {
     "@types/jsdom": "30.0.0"

@@ -59,7 +59,11 @@ test('the projection neither runs page scripts nor loads external resources', { 
     <script>
       const el = document.getElementById('card')
       if (typeof document.createElement('img').getBoundingClientRect !== 'function') throw Error('bindings')
-      if (typeof XMLHttpRequest !== 'undefined') el.style.height = '99px'
+      const req = new XMLHttpRequest()
+      req.open('GET', '${url}')
+      req.onload = () => el.style.height = '99px'
+      req.send()
+      if (typeof Worker !== 'undefined') el.style.height = '99px'
       document.title = [el.getBoundingClientRect().left, el.offsetHeight].join(',')
     </script>`, 300, { height: 180 })
   t.after(page.close)

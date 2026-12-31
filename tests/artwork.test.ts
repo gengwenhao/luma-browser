@@ -120,3 +120,74 @@ test('object-fit controls image pixels without changing the layout box', async t
     assert.equal(ctx.getImageData(65, 30, 1, 1).data[1], 255)
   }
 })
+
+test('a late image decodes once, updates intrinsic layout and paints only the last source', { timeout: 5000 }, async t => {
+  const source = await openPage('<div style="height:20px;background:#cc3333"></div>', 80)
+  const png = rasterize(source.frame, 80).toBuffer('image/png')
+  source.close()
+  const seen: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    if (url.pathname === '/') return new Response(`<body style="margin:0"><script>
+      const image = new Image()
+      image.onload = () => { document.title += 'load/' }
+      image.src = '/discard'
+      image.src = '/cover'
+      const pending = !image.complete
+      document.body.appendChild(image)
+      image.decode().then(() => {
+        document.title += [pending, image.complete, image.naturalWidth, image.naturalHeight, image.width].join('/')
+      })
+    </script>`, { headers: { 'Content-Type': 'text/html' } })
+    seen.push(url.pathname)
+    return new Response(new Uint8Array(png), { headers: { 'Content-Type': 'image/png' } })
+  })
+  const page = await openURL('https://test.invalid/', 400, 260, new AbortController().signal)
+  t.after(page.close)
+  if (!page.doc.title) await new Promise<void>(resolve => { page.onUpdate = resolve })
+  assert.deepEqual(page.errors, [])
+  assert.equal(page.doc.title, 'load/true/true/80/20/80')
+  assert.deepEqual(seen, ['/cover'])
+  const box = page.frame.boxes.find(box => box.node.tag === 'img')!
+  assert.ok(box.image)
+  assert.equal(box.width, 80)
+  assert.deepEqual([...rasterize(page.frame, 400).getContext('2d').getImageData(box.x + 4, box.y + 4, 1, 1).data], [204, 51, 51, 255])
+})
+
+test('responsive images reselect on resize, reject broken data and abort outstanding loads on close', { timeout: 5000 }, async t => {
+  const source = await openPage('<div style="height:10px"></div>', 24)
+  const png = rasterize(source.frame, 24).toBuffer('image/png')
+  source.close()
+  const seen: string[] = []
+  let pending: AbortSignal | undefined
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.pathname === '/') return new Response(`<img srcset="/small 400w, /large 800w">
+      <script>
+        const picture = document.querySelector('img')
+        picture.onload = () => document.title = new URL(picture.currentSrc).pathname
+      </script>`, { headers: { 'Content-Type': 'text/html' } })
+    seen.push(url.pathname)
+    if (url.pathname === '/pending') {
+      pending = init.signal!
+      return new Promise<Response>((_, reject) => pending!.addEventListener('abort', reject, { once: true }))
+    }
+    return new Response(url.pathname === '/bad' ? 'not an image' : new Uint8Array(png), { headers: { 'Content-Type': 'image/png' } })
+  })
+  const page = await openURL('https://test.invalid/', 380, 200, new AbortController().signal)
+  t.after(page.close)
+  assert.deepEqual(seen, ['/small'])
+  const updated = (title: string) => new Promise<void>(resolve => {
+    page.onUpdate = () => { if (page.doc.title === title) resolve() }
+  })
+  const large = updated('/large')
+  page.resize(710)
+  await large
+  const failed = updated('EncodingError')
+  await page.evaluate(`const other = new Image()
+    other.src = '/bad'
+    other.decode().catch(e => document.title = e.name)`)
+  await failed
+  await page.evaluate("other.src = '/pending'")
+  assert.deepEqual(seen, ['/small', '/large', '/bad', '/pending'])
+  page.close()
+  assert.equal(pending?.aborted, true)
+})

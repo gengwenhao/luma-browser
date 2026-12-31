@@ -4,4 +4,5 @@ packages:
 
 allowBuilds:
   '@kmamal/sdl': true
+  esbuild: false
 registry: https://registry.npmjs.org/

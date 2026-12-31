@@ -21,9 +21,11 @@ export interface EngineModules extends PageServices {
   readonly createPage: CreatePage
 }
 
+type OpenOptions = NavigationOptions & { session?: object }
+
 export interface Engine {
   openPage(html: string, width: number, options?: PageOptions): Promise<Page>
-  openURL(url: string, width: number, height: number, cancel: AbortSignal, mode?: AgentMode, options?: NavigationOptions): Promise<Page>
+  openURL(url: string, width: number, height: number, cancel: AbortSignal, mode?: AgentMode, options?: OpenOptions): Promise<Page>
 }
 
 export const defaultModules: EngineModules = Object.freeze({
@@ -47,12 +49,12 @@ export function createEngine(overrides: Partial<EngineModules> = {}): Engine {
     return buildPage(services, html, width, options)
   }
 
-  async function openURL(url: string, width: number, height: number, cancel: AbortSignal, mode?: AgentMode, options?: NavigationOptions) {
+  async function openURL(url: string, width: number, height: number, cancel: AbortSignal, mode?: AgentMode, { session, ...options }: OpenOptions = {}) {
     for (let hop = 0; hop <= 5; hop++) {
       cancel.throwIfAborted()
       const startedAt = performance.now()
       const loader = await load(url, cancel, mode, options)
-      const page = await openPage(loader.html, width, { height, loader, startedAt })
+      const page = await openPage(loader.html, width, { height, loader, startedAt, session })
       const next = page.takeNavigation()
       if (!next) return page
       const base = page.address ?? loader.address

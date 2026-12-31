@@ -43,6 +43,7 @@ export class Browser {
   #redirect?: URL
   readonly #agentMode: AgentMode
   readonly #engine: Engine
+  readonly #session = {}
 
   private constructor(page: Page, width: number, height: number, agentMode: AgentMode, engine: Engine, initial: string) {
     this.#history = [initial]
@@ -101,7 +102,11 @@ export class Browser {
     const before = editor.text
     if (key === 'insert') editor.insert(text)
     else editor.key(key, shift)
-    if (editor.fieldId && before !== editor.text) this.page.input(editor.fieldId, editor.text)
+    if (editor.fieldId && before !== editor.text) {
+      const inputType = key === 'backspace' ? 'deleteContentBackward' : key === 'delete' ? 'deleteContentForward'
+        : key === 'undo' ? 'historyUndo' : key === 'redo' ? 'historyRedo' : 'insertText'
+      this.page.input(editor.fieldId, editor.text, inputType, key === 'insert' ? text : null)
+    }
   }
 
   cancel() {
@@ -113,7 +118,13 @@ export class Browser {
 
   async enter() {
     if (!this.editor) return
-    if (this.editor.fieldId) return this.#submit(this.editor.fieldId)
+    if (this.editor.fieldId) {
+      const id = this.editor.fieldId
+      const page = this.page
+      if (!page.key(id, 'keydown', 'Enter') && this.editor?.fieldId === id) await this.#submit(id)
+      if (this.page === page) page.key(this.editor?.fieldId ?? 0, 'keyup', 'Enter')
+      return
+    }
     const url = this.typedAddress()
     if (url) await this.open(url)
   }
@@ -141,9 +152,10 @@ export class Browser {
         if (value) return this.open(addressInput(value))
         return
       }
+      if (this.page.submit(id, fromButton)) return
       const form = this.page.doc.submission(id, this.address)
       const url = form?.url ?? this.page.searchURL?.(id)
-      if (!url && fromButton && !this.page.doc.hasForm(id)) return
+      if (!url && !this.page.doc.hasForm(id)) return
       if (!url || url.origin !== new URL(this.address).origin) {
         this.status = '仅支持向当前网站提交 GET 或 POST 表单'
         return
@@ -170,6 +182,10 @@ export class Browser {
     if (!this.can(action)) return
     if (action === 'home') return this.open(this.#history[0]!)
     const index = this.#index + (action === 'back' ? -1 : action === 'forward' ? 1 : 0)
+    if (index !== this.#index) {
+      this.cancel()
+      if (this.page.traverse(index - this.#index)) return
+    }
     return this.#navigate(this.#history[index]!, index)
   }
 
@@ -192,9 +208,8 @@ export class Browser {
   async #navigate(address: string, index?: number, options: NavigationOptions = {}) {
     if (this.#closed) return
     this.cancel()
-    if (!options.body && !options.download && this.page.address && address.split('#')[0] === this.address.split('#')[0] &&
-        (address !== this.address || index === undefined && address.includes('#'))) {
-      if (address !== this.address) this.#record(address, index)
+    if (index === undefined && !options.body && !options.download && this.page.address &&
+        address.split('#')[0] === this.address.split('#')[0] && (address !== this.address || address.includes('#'))) {
       this.page.setFragment(new URL(address).hash)
       this.#scrollToFragment(address)
       return
@@ -209,7 +224,7 @@ export class Browser {
       } else {
         this.status = '正在打开 ' + new URL(address).host + '…'
         next = await this.#engine.openURL(address, this.viewportWidth, this.viewportHeight, request.signal, this.#agentMode, {
-          source: this.page.address, download: this.onDownload && !options.source ? 'auto' : undefined, ...options,
+          session: this.#session, source: this.page.address, download: this.onDownload && !options.source ? 'auto' : undefined, ...options,
         })
         address = next.address ?? address
       }
@@ -225,6 +240,8 @@ export class Browser {
       if (request.signal.aborted) return
       if (!(error instanceof InsecureRedirect)) {
         this.status = error instanceof Error && error.name === 'TimeoutError' ? '连接超时，请重试'
+          : error instanceof Error && error.message === 'HTTP 429' ? '网站暂时限制了请求次数，请稍后重试（HTTP 429）'
+          : error instanceof Error && error.message === 'Response too large' ? '页面超过了加载大小限制'
           : '无法打开该页面，请检查网址或网络'
         this.#request = undefined
         return
@@ -239,7 +256,9 @@ export class Browser {
     }
     this.#request = undefined
     this.status = ''
-    this.#record(address, index)
+    const entries = next.historyEntries
+    this.#record(entries.length > 1 ? entries[0]! : address, index)
+    for (const url of entries.slice(1)) this.#record(url)
     this.page.close()
     this.find = undefined
     next.resize(this.viewportWidth, this.viewportHeight)
@@ -262,15 +281,22 @@ export class Browser {
   }
 
   #connect() {
+    this.page.onScroll = y => { this.scroll = y }
     this.page.onUpdate = () => {
       this.#checkFocus()
       this.scrollBy(0)
       this.onUpdate?.()
     }
-    this.page.onHistory = (url, replace) => {
-      this.#record(url, replace ? this.#index : undefined)
+    this.page.onTraverse = delta => {
+      const index = this.#index + delta
+      const url = this.#history[index]
+      if (url) void this.#navigate(url, index).then(() => this.onUpdate?.())
+    }
+    this.page.onHistory = (url, replace, delta) => {
+      const oldHash = new URL(this.address).hash
+      this.#record(url, delta ? this.#index + delta : replace ? this.#index : undefined)
       this.onVisit?.(url, this.title)
-      if (new URL(url).hash) this.#scrollToFragment(url)
+      if (oldHash !== new URL(url).hash) this.#scrollToFragment(url)
     }
     this.page.onNavigate = ({ address, replace }) => {
       const request = this.#navigate(address, replace ? this.#index : undefined, { source: this.address })

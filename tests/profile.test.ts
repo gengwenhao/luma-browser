@@ -206,3 +206,48 @@ test('desktop proxy forwards outside traffic while keeping loopback local', asyn
   assert.equal(destination, 'example.invalid:443')
   assert.equal(desktopProxy('HTTPEnable : 0\nHTTPProxy : 127.0.0.1\nHTTPPort : 123', {}), undefined)
 })
+
+test('script cookies share the profile without exposing HttpOnly or foreign values', { timeout: 5000 }, async t => {
+  const directory = temporary(t)
+  const key = () => Buffer.alloc(32, 5)
+  const profile = new Profile(directory, key)
+  const url = 'https://store.example.com/'
+  const received: string[] = []
+  t.mock.method(globalThis, 'fetch', async (target: URL, init: RequestInit) => {
+    received.push(new Headers(init.headers).get('cookie') ?? '')
+    const headers = new Headers({ 'Content-Type': 'text/html' })
+    if (target.pathname === '/') headers.set('Set-Cookie', 'id=hidden; Path=/; Secure; HttpOnly; Max-Age=3600')
+    return new Response('<body></body>', { headers })
+  })
+  const controller = new AbortController()
+  const loader = await profile.loadDocument(url, controller.signal)
+  const page = await createEngine().openPage(loader.html, 400, { loader })
+  t.after(page.close)
+  await page.evaluate(`
+    const changes = []
+    cookieStore.onchange = e => {
+      changes.push(e.changed[0]?.name || '-' + e.deleted[0].name)
+      if (e.deleted.length) document.title = changes.join()
+    }
+    document.cookie = 'id=overwritten; Path=/'
+    document.cookie = 'bad=1; HttpOnly'
+    document.cookie = 'other=2; Domain=example.org'
+    document.cookie = 'theme=light; Secure; Path=/; Max-Age=600'
+    cookieStore.set('cart', 'new')
+      .then(() => cookieStore.get('cart'))
+      .then(c => document.title = [document.cookie, c.value, c.secure].join('|'))
+  `)
+  assert.equal(page.doc.title, 'theme=light; cart=new|new|true')
+  const changed = new Promise<void>(resolve => {
+    page.onUpdate = () => { if (page.doc.title.includes('-cart')) resolve() }
+  })
+  await page.evaluate("cookieStore.delete('cart')")
+  await changed
+  assert.equal(page.doc.title, 'theme,cart,-cart')
+  assert.equal(loader.cookie!('https://other.example.com/'), '')
+  assert.deepEqual(loader.cookies!('https://other.example.com/'), [])
+  const restored = await new Profile(directory, key).loadDocument(url + 'next', controller.signal)
+  assert.equal(restored.cookie!(url), 'theme=light')
+  assert.equal(received.at(-1), 'id=hidden; theme=light')
+  assert.deepEqual(page.errors, [])
+})

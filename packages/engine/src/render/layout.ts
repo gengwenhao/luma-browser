@@ -1,5 +1,5 @@
 import type { Image } from '@napi-rs/canvas'
-import { control, type Element } from '../dom/index.ts'
+import { control, isCheckable, textOf, selectedOptions, optionText, type Element } from '../dom/index.ts'
 import {
   AlignItems, Display, FlexDirection, FlexWrap, JustifyContent, loadTaffy, Style, TaffyTree, type StylePropertyValues,
 } from 'taffy-layout'
@@ -13,7 +13,7 @@ await loadTaffy()
 
 type Measure = (width: number) => { width: number; height: number }
 type Branch = {
-  id: bigint; children: Branch[]; node?: Element; css?: Props; image?: Image; measure?: ReturnType<typeof paragraph>
+  id: bigint; children: Branch[]; node?: Element; textParent?: Element; css?: Props; image?: Image; measure?: ReturnType<typeof paragraph>
 }
 
 const hidden = new Set(['script', 'style', 'link', 'template', 'meta', 'noscript', 'map', 'area', 'source', 'track'])
@@ -43,11 +43,26 @@ function imageSize(props: StylePropertyValues, node: Element, image?: Image) {
   if (!props.aspectRatio && height && height > 0 && height <= 16384) props.height ??= height
 }
 
+function renderedChildren(node: Element) {
+  if (node.shadowRoot) return node.shadowRoot.children
+  if (node.tag === 'slot') {
+    let root = node
+    while (root.parent) root = root.parent
+    if (root.host) {
+      const name = node.attrs.name ?? ''
+      const assigned = root.host.children.filter(n => (typeof n === 'string' ? '' : n.attrs.slot ?? '') === name)
+      if (assigned.length) return assigned
+    }
+  }
+  return node.children
+}
+
 export function createLayoutTree(body: Element, styles: (node: Element, parent: Props) => Props,
   images: ReadonlyMap<string, Image>, measureText: MeasureText) {
   const root = body.parent ? styles(body.parent, {}) : {}
   const tree = new TaffyTree()
   let drawings: Drawing[], boxes: Box[]
+  const fixed: Branch[] = []
 
   function branch(props: StylePropertyValues, children: Branch[] = [], measure?: Measure): Branch {
     const style = new Style(props)
@@ -73,14 +88,22 @@ export function createLayoutTree(body: Element, styles: (node: Element, parent: 
     }
     const gridOrFlex = props.display === Display.Grid || props.display === Display.Flex
     const children: Branch[] = []
-    const src = node.tag === 'img' ? node.attrs.src : node.tag === 'video' ? node.attrs.poster : undefined
+    const src = node.tag === 'img' ? node.picture?.src ?? node.attrs.src : node.tag === 'video' ? node.attrs.poster : undefined
     const image = src ? images.get(src) : undefined
     const kind = control(node)
+    let intrinsic: Measure | undefined
     if (node.tag === 'textarea') {
       const rows = Math.max(1, Math.min(100, parseInt(node.attrs.rows ?? '', 10) || 2))
       props.width ??= 320
       props.maxWidth ??= '100%'
-      props.height ??= typography(css).height * rows
+      const height = typography(css).height * rows
+      // A percentage height in an auto-sized grid track needs a content contribution.
+      // Let the final pass resolve the percentage once the track has a size.
+      props.height ??= height
+      if (typeof props.height === 'string') intrinsic = () => ({ width: 0, height })
+    } else if (isCheckable(node)) {
+      props.width ??= 16
+      props.height ??= 16
     } else if (node.tag === 'input') {
       if (kind !== 'submit') props.width ??= 320
       if (kind === 'submit' && !props.width) {
@@ -98,7 +121,7 @@ export function createLayoutTree(body: Element, styles: (node: Element, parent: 
         const legacyBox = /^-webkit-(?:inline-)?box$/.test(css.display ?? '') && css['-webkit-box-orient'] === 'vertical'
         const limit = Number(css['line-clamp'] ?? (legacyBox ? css['-webkit-line-clamp'] : undefined))
         const measure = paragraph(runs, measureText, css['text-align'], Number.isInteger(limit) && limit > 0 ? limit : Infinity)
-        const text = { ...branch({ display: Display.Block }, [], measure), measure }
+        const text = { ...branch({ display: Display.Block }, [], measure), measure, textParent: node }
         if (row.length || joinRow) row.push(text)
         else children.push(text)
       }
@@ -118,12 +141,19 @@ export function createLayoutTree(body: Element, styles: (node: Element, parent: 
         return
       }
       if (hidden.has(child.tag) || 'hidden' in child.attrs ||
-          child.tag === 'dialog' && !('open' in child.attrs) || child.tag === 'input' && !control(child) && child.attrs.type !== 'password') return
+          child.tag === 'dialog' && !('open' in child.attrs) || child.tag === 'input' && !control(child) && !isCheckable(child) && child.attrs.type !== 'password') return
       const style = styles(child, inherited)
-      if (blockRow && (child.tag === 'td' || child.tag === 'th')) style.flex = 'none'
+      if (blockRow && (child.tag === 'td' || child.tag === 'th')) {
+        style['flex-grow'] = style['flex-shrink'] = '0'
+        style['flex-basis'] = 'auto'
+      }
       if (style.display === 'none') return
+      if (style.position === 'fixed') {
+        fixed.push(build(child, style))
+        return
+      }
       if (style.display === 'contents') {
-        for (const part of child.children) visit(part, style, owner)
+        for (const part of renderedChildren(child)) visit(part, style, owner)
         return
       }
       if (child.tag === 'br' && row.length) {
@@ -135,11 +165,11 @@ export function createLayoutTree(body: Element, styles: (node: Element, parent: 
         runs.push({ text: '', css: style, br: true })
         return
       }
-      const positioned = style.position === 'absolute' || style.position === 'fixed'
+      const positioned = style.position === 'absolute'
       const floating = style.float === 'left' || style.float === 'right'
       const inFlow = !gridOrFlex && !positioned && !floating
       if (inFlow && inline.has(style.display ?? '') && child.tag !== 'input' && child.tag !== 'textarea') {
-        for (const part of child.children) visit(part, style, owner?.tag === 'a' ? owner : child)
+        for (const part of renderedChildren(child)) visit(part, style, owner?.tag === 'a' ? owner : child)
         return
       }
       if (inFlow && (rowItems.has(style.display ?? '') || child.tag === 'input' || child.tag === 'textarea')) {
@@ -152,27 +182,37 @@ export function createLayoutTree(body: Element, styles: (node: Element, parent: 
       }
     }
 
-    let intrinsic: Measure | undefined
     if (node.tag === 'svg' || node.tag === 'video' || node.tag === 'img') {
       intrinsic = imageSize(props, node, image)
       if (node.tag === 'img' && !image && node.attrs.alt && !props.aspectRatio) visit(node.attrs.alt, css)
+    } else if (node.tag === 'select') {
+      const label = selectedOptions(node).map(item => item.attrs.label || optionText(item)).join(', ')
+      visit(label + ' ▾', css)
     } else if (node.tag === 'input' || node.tag === 'textarea') {
       if (kind === 'submit') visit(node.attrs.value || '提交', css)
     } else if (node.tag === 'details' && !('open' in node.attrs)) {
       const summary = node.children.find(child => typeof child !== 'string' && child.tag === 'summary')
       if (summary) visit(summary, css)
     } else {
-      for (const child of node.children) visit(child, css)
+      for (const child of renderedChildren(node)) visit(child, css)
     }
     flushText()
     flushRow()
     return { ...branch(props, children, intrinsic), node, css, image }
   }
 
-  function emit(item: Branch, originX: number, originY: number, clip?: Clip, inheritedOpacity = 1) {
+  function stackingOrder(item: Branch) {
+    const index = Number(item.css?.['z-index'])
+    if (Number.isInteger(index) && index) return index
+    // Positioned descendants with auto/zero z-index paint above in-flow siblings.
+    return item.css?.position && item.css.position !== 'static' ? 0.5 : 0
+  }
+
+  function emit(item: Branch, originX: number, originY: number, clip?: Clip, inheritedOpacity = 1, pinned = false) {
+    pinned ||= item.css?.position === 'fixed'
     const alpha = Number(item.css?.opacity ?? 1)
     const opacity = inheritedOpacity * (Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1)
-    if (!opacity || item.css?.visibility === 'hidden') return
+    if (item.css?.visibility === 'hidden') return
     const rect = tree.getLayout(item.id)
     let x = originX + rect.x, y = originY + rect.y
     const { width, height } = rect
@@ -201,9 +241,10 @@ export function createLayoutTree(body: Element, styles: (node: Element, parent: 
       const background = css['background-color']
       const box: Box = {
         metrics: { clientWidth, clientHeight, contentWidth, contentHeight },
-        node, x, y, width, height, clip, radius, image, content, color: css.color, opacity,
+        node, x, y, width, height, clip, radius, image, content, color: css.color, opacity, fixed: pinned,
         objectFit: css['object-fit'], shadow: css['box-shadow'], fill: css.fill, inert: css['pointer-events'] === 'none',
         field: node.tag === 'textarea' || control(node) === 'text' || node.tag === 'input' && node.attrs.type === 'password',
+        check: isCheckable(node) && css.appearance !== 'none' ? node.attrs.type?.toLowerCase() === 'radio' ? 'radio' : 'checkbox' : undefined,
         fieldStyle: node.tag === 'textarea' ? typography(css) : undefined,
         background: !background || /^(?:none|transparent|0\s+0$|url\(|radial-gradient\()/.test(background)
           ? undefined : background,
@@ -218,22 +259,28 @@ export function createLayoutTree(body: Element, styles: (node: Element, parent: 
         const left = x + line.x, mid = y + line.y
         if (line.owner) {
           const box: Box = { node: line.owner, x: left, y: mid - line.height / 2, width: line.width,
-            height: line.height, radius: 0, clip }
+            height: line.height, radius: 0, clip, fixed: pinned }
           boxes.push(box)
           drawings.push(box)
         }
-        drawings.push({ text: line.text, font: line.font, spacing: line.spacing,
-          color: line.color, x: left, y: mid, clip, opacity })
+        drawings.push({ owner: line.owner ?? item.textParent, width: line.width, height: line.height,
+          text: line.text, font: line.font, spacing: line.spacing,
+          color: line.color, x: left, y: mid, clip, opacity, fixed: pinned })
       }
     }
-    for (const child of item.children) emit(child, x, y, clip, opacity)
+    // Sort paint order only. Taffy must still lay siblings out in DOM order.
+    const children = item.children.some(stackingOrder)
+      ? item.children.toSorted((a, b) => stackingOrder(a) - stackingOrder(b)) : item.children
+    for (const child of children) emit(child, x, y, clip, opacity, pinned)
   }
 
   let viewport: Branch | undefined
   try {
     const style = styles(body, root)
     if (style.display !== 'none' && !('hidden' in body.attrs)) {
-      viewport = branch({ display: Display.Block }, [build(body, style)])
+      // The viewport is the containing block for fixed headers, even inside a scroller.
+      const content = build(body, style)
+      viewport = branch({ display: Display.Block }, [content, ...fixed])
     }
   } catch (error) {
     tree.free()
@@ -257,9 +304,36 @@ export function createLayoutTree(body: Element, styles: (node: Element, parent: 
     }
     const targets = boxes.filter(isTarget)
     let extent = 0
-    for (const box of boxes) if (!box.clip) extent = Math.max(extent, box.y + box.height)
+    for (const box of boxes) if (!box.clip && !box.fixed) extent = Math.max(extent, box.y + box.height)
     const background = root['background-color'] ?? boxes[0]?.background
-    return { drawings, boxes, height: extent, targets, background: background?.includes('gradient(') ? undefined : background }
+    const painted = drawings
+    const rangeRects = (node: Element, from: number, to: number) => textRects(painted, node, from, to, measureText)
+    return { drawings, boxes, height: extent, targets, rangeRects, background: background?.includes('gradient(') ? undefined : background }
   }
   return { compute, dispose: () => tree.free() }
+}
+
+// Use the painted line breaks, including clipping and wrapping, for text ranges.
+// Only the two partial ends need another font measurement.
+function textRects(drawings: Drawing[], root: Element, from: number, to: number, measure: MeasureText) {
+  const text = textOf(root)
+  const rects = []
+  let offset = 0
+  for (const line of drawings) {
+    if (!('text' in line) || !line.owner || !line.height || !line.width) continue
+    let node: Element | undefined = line.owner
+    while (node && node !== root) node = node.parent
+    if (!node) continue
+    const start = Math.max(offset, text.indexOf(line.text, offset))
+    const end = start + line.text.length
+    offset = end
+    if (start > to || end < from || (from !== to && (end === from || start === to))) continue
+    const advance = (index: number) => measure(line.text.slice(0, index - start), line.font, line.spacing)
+    const left = from <= start ? 0 : advance(from)
+    const right = to >= end ? line.width : advance(to)
+    rects.push({ x: line.x + left, y: line.y - line.height / 2, width: Math.max(0, right - left),
+      height: line.height, fixed: line.fixed })
+    if (end >= to) break
+  }
+  return rects
 }

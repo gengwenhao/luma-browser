@@ -1,7 +1,7 @@
 import { webURL, type NetworkDocument } from '../network/index.ts'
 import type { Trace } from '../runtime/index.ts'
 
-type Deliver = (id: number, type: string, payload?: string) => void
+type Deliver = (id: number, type: string, payload?: string, bytes?: Uint8Array) => void
 
 // Node owns the clocks and I/O. Only the page may enter the guest or publish a frame.
 export function createTasks(loader: NetworkDocument | undefined, address: () => string, deliver: Deliver,
@@ -42,27 +42,40 @@ export function createTasks(loader: NetworkDocument | undefined, address: () => 
     return true
   }
 
-  function request(id: number, src: string, method: string) {
+  function request(id: number, src: string, method: string, redirect: string, rawHeaders = '[]', body?: Uint8Array<ArrayBuffer>) {
     if (method === 'abort') {
       requests.get(id)?.abort()
       requests.delete(id)
       return
     }
-    if (closed || !loader?.request || requests.size >= 8 || ++networkTasks > 64 ||
-        (method !== 'GET' && method !== 'HEAD') || src.length > 8192) throw new TypeError('Request denied')
+    if (closed || !loader?.request || requests.size >= 8 || networkTasks >= 64 ||
+        (method !== 'GET' && method !== 'HEAD' && method !== 'POST') || src.length > 8192) throw new TypeError('Request denied')
+    if (redirect !== 'follow' && redirect !== 'error' && redirect !== 'manual') throw new TypeError('Invalid redirect mode')
     const target = webURL(src, address())
     if (target.origin !== new URL(loader.address).origin) throw new TypeError('Request denied')
     target.hash = ''
+    if (rawHeaders.length > 8192) throw new TypeError('Request headers too large')
+    const headers: unknown = JSON.parse(rawHeaders)
+    const allowed = (key: string) => ['accept', 'accept-language', 'content-type', 'content-encoding'].includes(key) ||
+      /^x-[a-z0-9-]+$/.test(key) && !/^x-(?:http-method|method-override|forwarded-|real-ip)/.test(key)
+    if (!Array.isArray(headers) || !headers.every(pair => Array.isArray(pair) && pair.length === 2 &&
+      typeof pair[0] === 'string' && allowed(pair[0]) && typeof pair[1] === 'string')) {
+      throw new TypeError('Unsupported request headers')
+    }
     const controller = new AbortController()
-    const pending = loader.request(target, method, controller.signal)
+    const pending = loader.request(target, method, controller.signal, redirect, new Headers(headers), body)
+    networkTasks++
     requests.set(id, controller)
     trace?.({ phase: 'request', event: method })
-    function complete(payload?: string) {
+    function complete(payload?: string, bytes?: Uint8Array) {
       if (closed || !requests.delete(id)) return
       // Move the completion out of Node's Promise queue into a separate page task.
-      setImmediate(() => { if (!closed) deliver(id, 'fetch', payload) })
+      setImmediate(() => { if (!closed) deliver(id, 'fetch', payload, bytes) })
     }
-    void pending.then(response => complete(JSON.stringify(response)), () => complete())
+    void pending.then(({ body, ...metadata }) => {
+      if (body instanceof Uint8Array) complete(JSON.stringify(metadata), body)
+      else complete(JSON.stringify({ ...metadata, body }))
+    }, () => complete())
   }
 
   function close() {

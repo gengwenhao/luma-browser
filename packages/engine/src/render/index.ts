@@ -1,13 +1,18 @@
-import type { PageDocument } from '../dom/index.ts'
+import type { Element, PageDocument } from '../dom/index.ts'
 import type { Frame } from './frame.ts'
 
 export { contains, type Box, type Drawing, type Frame, type Rect } from './frame.ts'
 export { drawTextField, paint, rasterize, type Selection } from './skia.ts'
+export { media, supports } from './style.ts'
 export { font } from './text.ts'
+export { optionMenu } from './options.ts'
 
 export type ImageFiles = ReadonlyMap<string, Buffer>
 export type Renderer = {
   (width: number, height: number): Frame
+  computedStyle?(node: Element, width: number, height: number): Readonly<Record<string, string>>
+  imageSize?(src: string): { width: number; height: number } | undefined
+  addImage?(src: string, bytes: Buffer): Promise<void>
   present?(width: number, height: number): Promise<Frame>
   dispose?(): void
 }

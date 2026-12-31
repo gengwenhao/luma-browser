@@ -2,7 +2,8 @@ import type { Element } from './element.ts'
 
 export { createDocument } from './document.ts'
 export { createJsdomDocument } from './jsdom.ts'
-export { control, textOf, type Element } from './element.ts'
+export { checked, control, isCheckable, textOf, selectOptions, selectedOptions, optionSelected, optionDisabled, optionText, type Element } from './element.ts'
+export { styleSources } from './tree.ts'
 export { selector } from './selectors.ts'
 
 export type CreateDocument = (html: string) => PageDocument
@@ -19,14 +20,22 @@ export interface PageDocument {
   elements(): Iterable<Element>
   node(id: number): Element
   getElementById(id: string): Element | null
+  matches(node: Element, query: string): boolean
   querySelector(query: string, scope?: Element): Element | null
   querySelectorAll(query: string, scope?: Element): Element[]
-  createElement(name: string): Element
+  parseHTML(markup: string): Element
+  createElement(name: string, namespace?: string): Element
+  createData(tag: '#text' | '#comment' | '#document-fragment', data: string): Element
+  childNodes(node: Element): Element[]
+  remove(node: Element): void
+  templateContent(node: Element): Element
+  setHTML(node: Element, markup: string): void
   clone(node: Element, deep: boolean): Element
   insert(parent: Element, child: Element | string, before?: Element): void
   change(id: number, name: string, value: string): void
   setText(id: number, value: string): void
   inlineStyle?(id: number, property: string): string
+  formOwner(id: number): Element | undefined
   hasForm(id: number): boolean
   submission(id: number, base: string): { url: URL; body?: URLSearchParams } | undefined
   formURL(id: number, base: string): URL | undefined

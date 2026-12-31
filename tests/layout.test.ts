@@ -259,3 +259,47 @@ test('block table rows keep adjacent links in two columns with grouped CSS lengt
   assert.equal(page.hitTest(330, 65), page.frame.targets[3]!.node)
   assert.equal(page.hitTest(330, 50), undefined)
 })
+
+test('a percentage-height textarea contributes its rows to an auto-sized grid track', async t => {
+  const page = await openPage(`<style>
+    form { display: flex; width: 100% }
+    div { display: grid; padding-top: 14px; width: 100% }
+    textarea { width: 100%; height: 100%; max-height: 22px; line-height: 22px; padding: 0 }
+  </style><form><div><textarea rows="1" id="q" name="q"></textarea></div></form>`, 900)
+  t.after(page.close)
+  for (const width of [900, 320, 1200]) {
+    page.resize(width, 320)
+    const field = box(page, 'q')
+    assert.equal(field.height, 22)
+    assert.equal(page.hitTest(field.x + field.width / 2, field.y + 11), field.node)
+    assert.ok(field.width > width * .8)
+  }
+})
+
+test('a fixed search bar stays aligned with its hit area above later content after scroll and resize', async t => {
+  const page = await openPage(`<style>
+    body{margin:0}
+    main{padding-top:56px}
+    header{position:fixed;top:0;left:0;width:100%;height:56px;z-index:5;background:#0f0}
+    input{width:50%;height:40px}
+    section{height:1200px;background:#f00}
+  </style><main><header><input id="search"></header><section></section></main>
+  <script>const field = document.querySelector('input')
+    field.onclick = () => document.title = 'clicked ' + field.getBoundingClientRect().top
+  </script>`, 640, { height: 400 })
+  t.after(page.close)
+  assert.equal(box(page, 'search').y, 0)
+  assert.equal(box(page, 'search').width, 320)
+  assert.equal(page.frame.height, 1256)
+  const ctx = rasterize(page.frame, 640).getContext('2d')
+  assert.deepEqual([...ctx.getImageData(580, 20, 1, 1).data], [0, 255, 0, 255])
+  page.setScroll!(300)
+  page.resize(480, 300)
+  assert.equal(box(page, 'search').width, 240)
+  assert.equal(page.hitTest(50, 320)?.attrs.id, 'search')
+  assert.equal(page.hitTest(50, 380), undefined)
+  page.pointerDown(50, 320)
+  page.pointerUp(50, 320)
+  assert.equal(page.doc.title, 'clicked 0')
+  assert.deepEqual(page.errors, [])
+})

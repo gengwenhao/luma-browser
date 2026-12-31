@@ -59,7 +59,7 @@ export function boxStyle(css: Props): StylePropertyValues {
     display: keyword(Display, css.display?.replace('inline-', '')) ?? Display.Block,
     float: keyword(Float, css.float) ?? Float.None,
     clear: keyword(Clear, css.clear) ?? Clear.None,
-    position: keyword(Position, css.position) ?? Position.Static,
+    position: css.position === 'fixed' ? Position.Absolute : keyword(Position, css.position) ?? Position.Static,
     boxSizing: css['box-sizing'] === 'content-box' ? BoxSizing.ContentBox : BoxSizing.BorderBox,
     overflowX: keyword(Overflow, css['overflow-x'] ?? css.overflow) ?? Overflow.Visible,
     overflowY: keyword(Overflow, css['overflow-y'] ?? css.overflow) ?? Overflow.Visible,
@@ -88,12 +88,8 @@ export function boxStyle(css: Props): StylePropertyValues {
     const line = border(css, side)
     if (line) Object.assign(props, { ['border' + end]: line.size })
   }
-  const [grow, shrink, basis] = words(css.flex ?? '')
-  if (css.flex === 'none') props.flexShrink = 0
-  if (css.flex === 'auto') props.flexGrow = 1
-  if (grow && Number.isFinite(+grow)) props.flexBasis = dimension(basis) ?? 0
-  const g = Number(css['flex-grow'] ?? grow)
-  const s = Number(css['flex-shrink'] ?? shrink)
+  const g = Number(css['flex-grow'])
+  const s = Number(css['flex-shrink'])
   if (g >= 0 && g < 10000) props.flexGrow = g
   if (s >= 0 && s < 10000) props.flexShrink = s
   const [w, h = 1] = (css['aspect-ratio'] ?? '').split('/').map(Number)

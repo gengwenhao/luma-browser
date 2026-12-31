@@ -1,4 +1,5 @@
 import { createCanvas, Path2D, type SKRSContext2D } from '@napi-rs/canvas'
+import { checked } from '../dom/index.ts'
 import type { Box, Frame } from './frame.ts'
 import { fillBackground } from './background.ts'
 import { px, words } from './style.ts'
@@ -74,12 +75,13 @@ export function paint(ctx: SKRSContext2D, frame: Frame, hover?: number, editing?
     ctx.restore()
   }
   for (const item of frame.drawings) {
-    if (viewport) {
+    if (viewport && !item.fixed) {
       const half = 'text' in item ? 192 : 0
       const bottom = item.y + ('text' in item ? half : item.height)
       if (item.y - half > viewport.bottom || bottom < viewport.top) continue
     }
     ctx.save()
+    if (item.fixed && viewport) ctx.translate(0, viewport.top)
     if (item.opacity != null) ctx.globalAlpha = item.opacity
     for (let clip = item.clip; clip; clip = clip.clip) {
       ctx.beginPath()
@@ -114,6 +116,33 @@ export function paint(ctx: SKRSContext2D, frame: Frame, hover?: number, editing?
       ctx.restore()
     }
     if (node.tag === 'svg') drawIcon(ctx, item)
+    if (item.check) {
+      const selected = checked(node)
+      const radio = item.check === 'radio'
+      const size = Math.min(width, height)
+      ctx.save()
+      ctx.translate(x + width / 2, y + height / 2)
+      ctx.scale(size / 16, size / 16)
+      ctx.beginPath()
+      ctx.roundRect(-7, -7, 14, 14, radio ? 7 : 3)
+      ctx.fillStyle = selected ? '#295cbd' : '#fff'
+      ctx.strokeStyle = selected ? '#295cbd' : '#8391aa'
+      ctx.fill()
+      ctx.stroke()
+      if (selected) {
+        ctx.beginPath()
+        ctx.fillStyle = ctx.strokeStyle = '#fff'
+        if (radio) { ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill() }
+        else {
+          ctx.lineWidth = 2
+          ctx.moveTo(-4, 0)
+          ctx.lineTo(-1, 3)
+          ctx.lineTo(4, -3)
+          ctx.stroke()
+        }
+      }
+      ctx.restore()
+    }
     if (item.field) {
       const selection = editing?.fieldId === node.nodeId ? editing : undefined
       if (!item.fieldStyle && (selection || !item.borders?.some(Boolean))) {

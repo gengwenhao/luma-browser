@@ -126,9 +126,21 @@ export class Profile {
     }
   }
 
-  loadDocument: LoadDocument = (address, cancel, mode, options) => {
+  #acceptCookie(line: string, href: string, http: boolean) {
+    const cookie = Cookie.parse(line)
+    if (!cookie || cookie.sameSite === 'none' && !cookie.secure) return
+    if (!http && (cookie.httpOnly || cookie.secure && !href.startsWith('https:'))) return
+    // Convert Max-Age once. Reading the cookie must not renew its lifetime.
+    if (typeof cookie.maxAge === 'number') {
+      cookie.expires = cookie.expiryDate(new Date()) ?? new Date(0)
+      cookie.maxAge = null
+    }
+    return this.#jar.setCookieSync(cookie, href, { http, ignoreError: true })
+  }
+
+  loadDocument: LoadDocument = async (address, cancel, mode, options) => {
     const source = options?.source && new URL(options.source)
-    return defaultModules.loadDocument(address, cancel, mode, {
+    const page = await defaultModules.loadDocument(address, cancel, mode, {
       ...options,
       send: async (url, init) => {
         const headers = new Headers(init.headers)
@@ -137,19 +149,26 @@ export class Profile {
         if (value) headers.set('Cookie', value)
         const response = await fetch(url, { ...init, headers })
         const cookies = response.headers.getSetCookie()
-        for (const line of cookies) {
-          const cookie = Cookie.parse(line)
-          if (!cookie || cookie.sameSite === 'none' && !cookie.secure) continue
-          // Convert Max-Age once. Reading the cookie must not renew its lifetime.
-          if (typeof cookie.maxAge === 'number') {
-            cookie.expires = cookie.expiryDate(new Date()) ?? new Date(0)
-            cookie.maxAge = null
-          }
-          this.#jar.setCookieSync(cookie, url.href, { ignoreError: true })
-        }
+        for (const line of cookies) this.#acceptCookie(line, url.href, true)
         if (cookies.length) this.#saveCookies()
         return response
       },
     })
+    const origin = new URL(page.address).origin
+    page.cookie = (href, line) => {
+      if (new URL(href).origin !== origin) return ''
+      if (line === undefined) return this.#jar.getCookieStringSync(href, { http: false })
+      if (line.length <= 4096 && this.#acceptCookie(line, href, false)) this.#saveCookies()
+      return ''
+    }
+    page.cookies = href => {
+      if (new URL(href).origin !== origin) return []
+      return this.#jar.getCookiesSync(href, { http: false }).map(c => ({
+        name: c.key, value: c.value, domain: c.hostOnly ? null : c.domain, path: c.path,
+        expires: c.expires instanceof Date ? c.expires.getTime() : null, secure: c.secure,
+        sameSite: c.sameSite ?? 'lax', partitioned: false,
+      }))
+    }
+    return page
   }
 }

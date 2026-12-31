@@ -57,8 +57,8 @@ macOS 上，`⌘W` 关闭当前标签页，`⇧⌘W` 关闭当前窗口，`⌘Q`
 - **网络**　支持 HTTP 和 HTTPS 导航、重定向、后退、前进、刷新、相对链接和同源表单。桌面版启动时读取 HTTP(S) 代理环境变量及 macOS 手动代理配置。经典脚本和静态 SVG 限同源。支持 PNG、JPEG、WebP、视频封面和部分 WOFF2 字体。跨站样式表、位图和字体需要 HTTPS 和服务器明确允许的跨域响应。HTTPS 页面要求跳转到 HTTP 时会提示确认。
 - **渲染**　支持部分 CSS 选择器、继承、自定义属性、宽高媒体查询和 `clamp()`。使用 Taffy 计算块级、Flexbox 和 Grid 布局，按实际字体分行，支持基础定位、裁切、线性渐变和居中的 `object-fit`。
 - **输入**　文本框与 `textarea` 共用单行编辑器。可提交同源 GET 和 URL 编码的 POST 表单。POST 限 HTTPS 和本机回环地址。密码框禁止复制、剪切和 GET 提交。脚本报错时，满足[匹配条件](docs/architecture.md#站内搜索)的单行搜索控件可使用站点声明的 OpenSearch 地址。暂不支持多行编辑。
-- **脚本**　QuickJS 执行内联和同源外部脚本，支持独立的模块脚本、事件捕获与冒泡、Promise、定时器和基础导航。暂不解析模块依赖图，不支持视频播放。
-- **Web API**　支持 DOM 查询和修改、URL 参数、`getBoundingClientRect()`、部分计算样式、`requestAnimationFrame`、基础 `ResizeObserver` 与 `console`。网页 `fetch` 仅支持同源匿名 GET 和 HEAD，不跟随跳转。切换 jsdom 可以使用更多选择器，页面可访问的接口仍由 Luma 明确定义。
+- **脚本**　QuickJS 执行内联和同源外部脚本，支持同源模块依赖、动态 `import()`、事件捕获与冒泡、Promise、定时器和单页应用历史导航。暂不支持视频播放。
+- **Web API**　支持 DOM 操作、表单控件、局部样式与几何测量、变化与可见性观察、消息通道和内存存储。`fetch` 与 `XMLHttpRequest` 可发送同源匿名 GET、HEAD 和受限 POST，默认跟随最多 20 次跳转。[框架测试](tests/frameworks.test.ts)覆盖 React 和 Vue 接管已有页面、更新列表和提交表单。[接口测试](tests/web-platform.test.ts)覆盖默认文档与 jsdom 上的常用行为。
 - **平台**　目标平台为 macOS arm64、macOS x64 和 Windows x64。各版本测试范围见[发行说明](https://github.com/gengwenhao/luma-browser/releases)。应用没有完整的进程隔离，适合受控的学习页面，请勿用于登录或处理敏感信息。
 
 ## 单独替换一个模块

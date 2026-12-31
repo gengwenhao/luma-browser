@@ -2,7 +2,7 @@ import sdl from '@kmamal/sdl'
 import { createEngine } from '@luma/engine'
 import { appIcon } from './mark.ts'
 import { Browser, type TabState } from './browser.ts'
-import { shortcut, type Command } from './commands.ts'
+import { pageKey, shortcut, type Command } from './commands.ts'
 import { Downloads, fileName, revealFile, suggestedName } from './downloads.ts'
 import { startPage } from './library.ts'
 import { macBridge } from './mac.ts'
@@ -54,6 +54,8 @@ async function openWindow(initial?: string | TabState, privateMode = false) {
   } finally { opening-- }
   if (quitting) return browser.close()
   const tabs = [browser]
+  const pageKeys = new Map<number, Browser['page']>()
+  let canceledText: number | undefined
   let tabHover: TabHit | undefined
   let pressed: TabHit | undefined
   let panel: Panels | undefined
@@ -140,6 +142,8 @@ async function openWindow(initial?: string | TabState, privateMode = false) {
   function select(tab: Browser) {
     dismiss()
     browser = tab
+    pageKeys.clear()
+    canceledText = undefined
     tabHover = pressed = undefined
     if (needsResize()) frames.present()
     update()
@@ -307,7 +311,11 @@ async function openWindow(initial?: string | TabState, privateMode = false) {
   win.on('resize', frames.resize)
   win.on('displayChange', frames.resize)
   win.on('expose', invalidate)
-  win.on('blur', () => { if (panel?.menu) dismiss() })
+  win.on('blur', () => {
+    pageKeys.clear()
+    canceledText = undefined
+    if (panel?.menu) dismiss()
+  })
   win.on('mouseMove', e => move(e.x, e.y))
   win.on('mouseButtonDown', e => {
     if (needsResize()) frames.present()
@@ -376,8 +384,19 @@ async function openWindow(initial?: string | TabState, privateMode = false) {
     else browser.edit(key, value, shift)
     invalidate()
   }
-  win.on('textInput', e => edit('insert', e.text))
+  win.on('textInput', e => {
+    if (canceledText === undefined || panel || !browser.editor?.fieldId) edit('insert', e.text)
+  })
+  win.on('keyUp', e => {
+    if (canceledText === e.scancode) canceledText = undefined
+    const page = pageKeys.get(e.scancode)
+    pageKeys.delete(e.scancode)
+    if (page !== browser.page || panel || browser.editor && !browser.editor.fieldId) return
+    const input = pageKey(e)
+    if (input) page.key(browser.editor?.fieldId ?? 0, 'keyup', input.key, input)
+  })
   win.on('keyDown', e => {
+    canceledText = undefined
     const mod = e.super || e.ctrl
     const key = e.key ?? ''
     const editor = panel?.editor ?? browser.editor
@@ -386,13 +405,24 @@ async function openWindow(initial?: string | TabState, privateMode = false) {
       if (e.repeat && !['larger', 'smaller', 'previous', 'next', 'findNext', 'findPrevious'].includes(String(action))) return
       return command(action)
     }
+    const enter = key === 'return' || key === 'enter'
+    // Field submission already dispatches Enter around the default action.
+    if (!panel && (!editor || editor.fieldId && !enter)) {
+      const input = pageKey(e)
+      if (input) {
+        pageKeys.set(e.scancode, browser.page)
+        if (browser.page.key(editor?.fieldId ?? 0, 'keydown', input.key, input)) {
+          canceledText = e.scancode
+          return
+        }
+      }
+    }
     if (key === 'escape') {
       if (panel) return dismiss()
       if (win.fullscreen && !browser.editor && !browser.loading) return win.setFullscreen(false)
       browser.cancel()
       return invalidate()
     }
-    const enter = key === 'return' || key === 'enter'
     if (panel && (enter || ['up', 'down', 'pageUp', 'pageDown'].includes(key))) {
       panel.key(key, !!e.shift)
       return invalidate()

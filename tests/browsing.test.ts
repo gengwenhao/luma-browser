@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createEngine, defaultModules, openPage } from '@luma/engine'
 import { Browser, addressInput } from '../apps/desktop/src/browser.ts'
-import { shortcut } from '../apps/desktop/src/commands.ts'
+import { pageKey, shortcut } from '../apps/desktop/src/commands.ts'
 import { Editor } from '../apps/desktop/src/editor.ts'
 import { startPage } from '../apps/desktop/src/library.ts'
 import { barHeight } from '../apps/desktop/src/toolbar.ts'
@@ -232,4 +232,21 @@ test('browser commands distinguish editor navigation, Mac and Windows shortcuts'
   assert.equal(shortcut({ key: 'left', super: 1, alt: 1 }, true), 'previous')
   assert.equal(shortcut({ key: 'f', super: 1, ctrl: 1 }, false), 'fullscreen')
   assert.equal(shortcut({ key: 'j', ctrl: 1, altgr: 1 }, true), undefined)
+})
+
+test('ordinary keys reach the focused component with modifiers, shortcuts stay with the shell', async t => {
+  const page = await openPage(`<button>Open</button><script>
+    const button = document.querySelector('button')
+    button.focus()
+    button.onkeydown = e => { document.title = [e.key, e.code, e.shiftKey, e.repeat].join('/'); e.preventDefault() }
+    button.onkeyup = e => document.title += '/' + e.type
+  </script>`, 420)
+  t.after(page.close)
+  const input = pageKey({ key: 'down', shift: 1, repeat: 1 })!
+  assert.equal(page.key(0, 'keydown', input.key, input), true)
+  assert.equal(page.key(0, 'keyup', input.key), false)
+  assert.equal(page.doc.title, 'ArrowDown/ArrowDown/true/true/keyup')
+  assert.equal(pageKey({ key: 'g', capslock: 1 })?.key, 'G')
+  assert.equal(pageKey({ key: 'w', super: 1 }), undefined)
+  assert.equal(pageKey({ key: 'v', ctrl: 1 }), undefined)
 })

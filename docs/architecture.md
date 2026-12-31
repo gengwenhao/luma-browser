@@ -89,7 +89,7 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 ### 从网址到第一帧
 
 1. [主文档请求](../packages/engine/src/network/fetch.ts) 处理 HTTP 跳转和字符集，使用最终网址解析相对路径。[浏览器标识](../packages/engine/src/network/identity.ts) 由窗口启动参数选择。主文档、重定向和子资源请求使用同一个 User-Agent，页面将同一字符串传给 QuickJS 的 `navigator.userAgent`。
-2. [资源收集](../packages/engine/src/page/resources.ts) 从文档树查找样式、脚本、图片和视频封面。请求并发发出，样式表按原顺序参与级联。同源外部脚本带 `defer` 时和独立模块脚本一起放在普通脚本之后。暂未实现依赖图加载、流式解析和 `async` 的执行时机。
+2. [资源收集](../packages/engine/src/page/resources.ts) 从文档树查找样式、脚本、图片和视频封面。请求并发发出，样式表按原顺序参与级联。同源 `defer` 脚本和模块在普通脚本之后执行。Luma 预取静态依赖，遇到 `import()` 时按需加载，再交给 [QuickJS](../packages/engine/src/runtime/quickjs.ts) 链接和执行。暂未实现 HTML 流式解析和 `async` 的执行时机。
 3. [页面调度](../packages/engine/src/page/page.ts) 在脚本执行后处理 Promise 任务，派发 `DOMContentLoaded` 和 `load`，再按当前文档生成第一帧。网络页面与内置文章各有默认样式，作者样式具有更高优先级。
 
 ### 样式与布局的边界
@@ -140,11 +140,13 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 
 ### 失败边界
 
-脚本的 `fetch` 只接受同源匿名 GET 和 HEAD。禁止重定向、带凭据的访问和自定义请求头。每个页面最多发起 64 次，同时最多 8 次。响应体上限为 512 KiB，超时为 9 秒，页面关闭时取消进行中的请求。见[独立 HTTP 服务测试](../tests/page-fetch.test.ts)。
+脚本的 `fetch` 和 `XMLHttpRequest` 共用[请求队列](../packages/engine/src/page/tasks.ts)，使用同源匿名 GET、HEAD 或带请求体的 POST。POST 限 HTTPS 和本机回环地址，请求体上限 256 KiB。请求头按允许列表过滤。每一跳都检查同源，最多跟随 20 次跳转。`fetch` 也支持 `manual` 和 `error`。见[独立 HTTP 服务测试](../tests/page-fetch.test.ts)。
+
+每个页面最多发起 64 次脚本请求，同时最多 8 次，单次超时 9 秒。响应体先缓冲再交给 QuickJS。JSON 和 JavaScript 上限 2 MiB，其他类型 512 KiB，合计 8 MiB。页面关闭时取消进行中的请求。
 
 普通 JS 异常结束当前回调，已完成的 DOM 修改仍可提交。执行超时会停用当前上下文，重载时重新创建。导航失败保留当前文档，后发的导航会取消尚未完成的请求。
 
-主文档上限 2 MiB。样式表、经典脚本和搜索描述共用 12 个请求名额。样式表与脚本的单文件上限为 256 KiB。同源图片先过滤无效和跨域地址，再取前 8 个。图片宽高各不超过 2048 px，单个文件不超过 1 MiB。同源静态 SVG 的上限为 64 KiB。
+主文档上限 6 MiB，排版文本另限 2,097,152 个 UTF-16 码元。样式表、脚本和搜索描述共用 192 个资源名额，最多并发 12 个。样式表单文件上限 4 MiB、合计 6 MiB，脚本单文件上限 10 MiB、合计 16 MiB。初次加载取前 8 张有效同源图片，[动态图片](../packages/engine/src/page/images.ts)可再请求 12 个地址。图片宽高各不超过 2048 px，单个文件不超过 1 MiB。同源静态 SVG 的上限为 64 KiB。
 
 初次排版前，[资源准备](../packages/engine/src/render/artwork.ts)按样式查找可见图片和文字使用的字体。额外尝试最多 4 个跨站位图和 3 个 WOFF2 字体。跨站样式表、位图和字体使用不带凭据的 HTTPS 请求，禁止重定向，校验响应的 `Access-Control-Allow-Origin`。脚本与搜索描述仍限同源。已注册的字体随页面关闭或加载取消而释放。
 

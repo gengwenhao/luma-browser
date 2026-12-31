@@ -140,7 +140,7 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 
 ### 失败边界
 
-脚本的 `fetch` 和 `XMLHttpRequest` 共用[请求队列](../packages/engine/src/page/tasks.ts)，使用同源匿名 GET、HEAD 或带请求体的 POST。POST 限 HTTPS 和本机回环地址，请求体上限 256 KiB。请求头按允许列表过滤。每一跳都检查同源，最多跟随 20 次跳转。`fetch` 也支持 `manual` 和 `error`。见[独立 HTTP 服务测试](../tests/page-fetch.test.ts)。
+脚本的 `fetch` 和 `XMLHttpRequest` 共用[请求队列](../packages/engine/src/page/tasks.ts)，使用同源匿名 GET、HEAD 或带请求体的 POST。POST 限 HTTPS 和本机回环地址，请求体上限 256 KiB。可自定义普通请求头，宿主会拒绝浏览器保留字段、凭据和代理转发字段。每一跳都检查同源，最多跟随 20 次跳转。`fetch` 也支持 `manual` 和 `error`。见[独立 HTTP 服务测试](../tests/page-fetch.test.ts)。
 
 每个页面最多发起 64 次脚本请求，同时最多 8 次，单次超时 9 秒。响应体先缓冲再交给 QuickJS。JSON 和 JavaScript 上限 2 MiB，其他类型 512 KiB，合计 8 MiB。页面关闭时取消进行中的请求。
 

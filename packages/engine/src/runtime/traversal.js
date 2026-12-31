@@ -140,7 +140,7 @@
       this.setEnd(node, node instanceof CharacterData ? node.length : node.childNodes.length)
     }
     selectNode(node) {
-      const index = node.parentNode.childNodes.indexOf(node)
+      const index = Array.prototype.indexOf.call(node.parentNode.childNodes, node)
       this.setStart(node.parentNode, index)
       this.setEnd(node.parentNode, index + 1)
     }
@@ -152,7 +152,7 @@
     }
     #offsets(root) {
       const offset = (node, index) => {
-        let n = node instanceof Text ? index : node.childNodes.slice(0, index).reduce((sum, child) => sum + length(child), 0)
+        let n = node instanceof Text ? index : Array.from(node.childNodes).slice(0, index).reduce((sum, child) => sum + length(child), 0)
         while (node !== root) {
           for (let prev = node.previousSibling; prev; prev = prev.previousSibling) n += length(prev)
           node = node.parentNode

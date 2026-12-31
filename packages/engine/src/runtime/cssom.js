@@ -80,7 +80,7 @@
   })
   for (const proto of [Document.prototype, ShadowRoot.prototype]) {
     Object.defineProperty(proto, 'styleSheets', {
-      get() { return this.querySelectorAll('style').map(node => node.sheet).filter(Boolean) },
+      get() { return Array.from(this.querySelectorAll('style'), node => node.sheet).filter(Boolean) },
     })
     Object.defineProperty(proto, 'adoptedStyleSheets', {
       get() { return adopted.get(this)?.slice() ?? [] },

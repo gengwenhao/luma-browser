@@ -39,6 +39,7 @@ export function createBridge(vm: QuickJSContext, doc: PageDocument, host: Runtim
       const id = number(handle)
       const name = string(property)
       if (id === 0) {
+        if (name === 'revision') return vm.newNumber(doc.revision)
         if (name === 'historyLength') return vm.newNumber(host.historyLength())
         if (name === 'historyState') return vm.newNumber(host.historyState())
         if (name === 'currentScript') return vm.newNumber(currentScript())

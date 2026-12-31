@@ -88,6 +88,54 @@ for (const backend of ['parse5', 'jsdom']) {
     assert.equal(await result(page, 'names.join("|")'), 'true|true|true|0|1|first|true|2|true|true|0|true')
   })
 
+  test(backend + ' keeps name, class and tag lookups live while selector and mutation results stay fixed', async t => {
+    const page = await engine.openPage(`<main><input id="one" name="team" class="a b"></main>
+      <div id="team"></div><svg><g name="team"></g></svg>
+      <script>
+        const root = document.querySelector('main'), nodes = root.childNodes
+        const named = document.getElementsByName('team'), initial = root.querySelectorAll('input')
+        const tags = root.getElementsByTagName('INPUT'), classes = root.getElementsByClassName('a b')
+        const one = named.item(0), two = document.createElement('input')
+        const observer = new MutationObserver(() => {})
+        observer.observe(root, { childList: true })
+        two.name = 'team'
+        two.className = 'b a'
+        root.prepend(two)
+        const seen = []
+        named.forEach((n, i, list) => seen.push(i, list === named, n === two))
+        const added = observer.takeRecords()[0].addedNodes
+      </script>`, 400)
+    t.after(page.close)
+    assert.deepEqual(page.errors, [])
+    assert.equal(await result(page, `[named instanceof NodeList, initial instanceof NodeList, nodes === root.childNodes,
+      named.length, named[0] === two, tags.length, classes.length, nodes.length, initial.length, initial[0] === one,
+      ...seen].join('|')`), 'true|true|true|2|true|2|2|2|1|true|0|true|true|1|true|false')
+    assert.equal(await result(page, `two.name = 'Team'; one.classList.remove('b')
+      const left = [named.length, named[0] === one, classes.length, named.unknown === undefined]
+      root.replaceChildren()
+      const removed = observer.takeRecords().flatMap(r => Array.from(r.removedNodes))
+      root.append(one)
+      left.concat([nodes.length, tags.length, initial[0] === one, added instanceof NodeList, added[0] === two,
+        removed.length, removed[0] === two, named.item(2) === null]).join('|')`),
+    '1|true|1|true|1|1|true|true|true|2|true|true')
+    assert.equal(await result(page, `one.name = 'x"]'
+      document.getElementsByName('x"]')[0] === one && document.getElementsByName('team').length === 0`), 'true')
+  })
+
+  test(backend + ' inserts every fragment child even if a component overrides childNodes', async t => {
+    const page = await engine.openPage(`<main></main>
+      <script>
+        const root = document.querySelector('main'), fragment = document.createDocumentFragment()
+        fragment.append('a', document.createElement('i'), 'b')
+        const original = fragment.childNodes
+        Object.defineProperty(fragment, 'childNodes', { get: () => [] })
+        root.appendChild(fragment)
+      </script>`, 400)
+    t.after(page.close)
+    assert.deepEqual(page.errors, [])
+    assert.equal(await result(page, `[original.length, root.childNodes.length, root.innerHTML].join('|')`), '0|3|a<i></i>b')
+  })
+
   test(backend + ' upgrades a component, scopes adopted sheets and retargets real clicks', async t => {
     const page = await engine.openPage(`<style>button {width:240px} x-card {--tone:red}</style>
       <x-card label="open"><span>Light</span></x-card><button id="outside">Outside</button>

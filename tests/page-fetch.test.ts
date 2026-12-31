@@ -25,6 +25,10 @@ async function site(t: TestContext, script: string) {
       ])))
       return
     }
+    if (path === '/route') {
+      const headers = [req.headers['route-mode'], req.headers['view'], req.headers['x-session']]
+      return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(headers))
+    }
     if (path === '/redirect') return res.writeHead(302, { Location: '/private', 'X-Secret': 'hidden' }).end('secret')
     if (path === '/cross') return res.writeHead(301, { Location: 'http://localhost:' + req.headers.host!.split(':')[1] + '/outside' }).end()
     if (path === '/missing-location') return res.writeHead(302).end('no location')
@@ -115,6 +119,30 @@ test('HTTP errors resolve, oversized bodies, disallowed redirects, foreign URLs 
   await done
   assert.equal(page.doc.title, '404/false/missing/0/TypeError/TypeError/TypeError/TypeError/TypeError')
   assert.deepEqual(requests.sort(), ['GET /', 'GET /large', 'GET /miss', 'GET /redirect', 'HEAD /head'])
+  assert.deepEqual(page.errors, [])
+})
+
+test('same-origin routes can negotiate responses without overriding browser-controlled headers', { timeout: 4000 }, async t => {
+  const { page, requests, click } = await site(t, `
+    b.onclick = async () => {
+      const headers = { 'Route-Mode': 'partial', View: 'detail', 'X-Session': '1' }
+      const data = await fetch('/route', { headers }).then(r => r.json(), error => [error.name])
+      const blocked = ['COOKIE','Host','Content-Length','Referer','Origin','Sec-Fetch-Site',
+        'Proxy-Authorization','Authorization','Forwarded','X-Forwarded-For','X-HTTP-Method-Override']
+      for (const name of blocked) {
+        try { await fetch('/blocked', {headers:{[name]:'test'}}) }
+        catch (error) { if (error.name === 'TypeError') continue }
+        document.title = 'accepted ' + name
+        return
+      }
+      document.title = data.join('/')
+    }
+  `)
+  const done = waitForUpdate(page, () => !!page.doc.title)
+  click()
+  if (!page.doc.title) await done
+  assert.equal(page.doc.title, 'partial/detail/1')
+  assert.deepEqual(requests, ['GET /', 'GET /route'])
   assert.deepEqual(page.errors, [])
 })
 

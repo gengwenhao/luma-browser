@@ -1,5 +1,5 @@
 // Batch DOM notifications in a guest microtask. Records keep the same wrappers as the mutation.
-(report => {
+((report, snapshot) => {
   const observers = new Set()
   const registrations = new WeakMap()
   let scheduled = false
@@ -52,9 +52,11 @@
         interested.set(observer, old || interested.get(observer))
       }
     }
+    if (!interested.size) return
+    const addedNodes = snapshot(change.addedNodes ?? []), removedNodes = snapshot(change.removedNodes ?? [])
     for (const [observer, old] of interested) {
-      observer.records.push({ target, type, addedNodes: [], removedNodes: [], attributeName: null, attributeNamespace: null,
-        previousSibling: null, nextSibling: null, ...change, oldValue: old ? change.oldValue : null })
+      observer.records.push({ target, type, attributeName: null, attributeNamespace: null,
+        previousSibling: null, nextSibling: null, ...change, addedNodes, removedNodes, oldValue: old ? change.oldValue : null })
       if (!scheduled) { scheduled = true; queueMicrotask(deliver) }
     }
   } }

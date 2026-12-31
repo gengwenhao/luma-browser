@@ -22,7 +22,7 @@
   }
   const { start, eventProperty } = createEvents(wrap, bridge, preActivate, ids)
   const geometry = installGeometry(ids, bridge)
-  const mutations = installMutations(bridge.report)
+  const mutations = installMutations(bridge.report, snapshot)
   const html = 'http://www.w3.org/1999/xhtml'
   const svg = 'http://www.w3.org/2000/svg'
   const math = 'http://www.w3.org/1998/Math/MathML'
@@ -43,8 +43,8 @@
     }
     get parentElement() { const p = this.parentNode; return p?.nodeType === 1 ? p : null }
     get childNodes() {
-      if (this === doc) return collection([doc.documentElement])
-      return collection(JSON.parse(get(this, 'children')).map(wrap))
+      if (!childLists.has(this)) childLists.set(this, live(new NodeList(), () => childrenOf(this)))
+      return childLists.get(this)
     }
     get firstChild() { return this === doc ? doc.documentElement : wrap(get(this, 'first')) }
     get lastChild() { return this === doc ? doc.documentElement : wrap(get(this, 'last')) }
@@ -91,7 +91,7 @@
         const attrs = this.attributes
         if (attrs.length !== other.attributes.length || attrs.some(a => other.getAttribute(a.name) !== a.value)) return false
       }
-      const a = this.childNodes, b = other.childNodes
+      const a = childrenOf(this), b = childrenOf(other)
       return a.length === b.length && a.every((child, index) => child.isEqualNode(b[index]))
     }
     hasChildNodes() { return !!this.firstChild }
@@ -111,7 +111,7 @@
       if (node === ref) return node
       if (node.contains(this)) throw new Error('Cannot insert an ancestor')
       if (node.nodeType === 11) {
-        for (const child of node.childNodes) this.insertBefore(child, ref)
+        for (const child of childrenOf(node)) this.insertBefore(child, ref)
         return node
       }
       const old = node.parentNode
@@ -167,7 +167,7 @@
   function replaceContent(node, name, value) {
     const target = node instanceof HTMLTemplateElement && name === 'innerHTML' ? node.content : node
     const connected = components.active && node.ownerDocument === doc && target.isConnected
-    const removedNodes = (mutations.active() || connected) && target.childNodes
+    const removedNodes = (mutations.active() || connected) && childrenOf(target)
     preRemove(target, true)
     set(node, name, value)
     elements.delete(target)
@@ -176,7 +176,7 @@
       for (const child of removedNodes) components.connect(child, false)
       if (name === 'innerHTML') for (const child of target.children) components.connect(child, true)
     }
-    if (removedNodes) mutations.record(target, 'childList', { removedNodes, addedNodes: target.childNodes })
+    if (removedNodes) mutations.record(target, 'childList', { removedNodes, addedNodes: childrenOf(target) })
   }
 
   class CharacterData extends Node {
@@ -199,59 +199,103 @@
   }
   class CDATASection extends Text {}
   class ProcessingInstruction extends CharacterData {}
-  // The collection stays live when a component retains it across DOM updates.
-  // Invalidate only the parents whose child lists changed.
-  const lists = new WeakMap()
+
+  // Read the backing tree even if a component overrides the childNodes getter.
+  function childrenOf(node) {
+    return node === doc ? [doc.documentElement] : JSON.parse(get(node, 'children')).map(wrap)
+  }
+  function elementsOf(node) {
+    if (!elements.has(node)) elements.set(node, childrenOf(node).filter(n => n.nodeType === 1))
+    return elements.get(node)
+  }
+  const childLists = new WeakMap()
+  const elementLists = new WeakMap()
   const elements = new WeakMap()
-  const parents = new WeakMap()
-  function children(list) {
-    const parent = parents.get(list)
-    if (!elements.has(parent)) elements.set(parent, parent.childNodes.filter(n => n.nodeType === 1))
-    return elements.get(parent)
+  const sources = new WeakMap()
+  function items(list) { return sources.get(list)() }
+  class NodeList {
+    get length() { return items(this).length }
+    item(index) { return items(this)[index >>> 0] ?? null }
+    entries() { return Array.prototype.entries.call(this) }
+    keys() { return Array.prototype.keys.call(this) }
+    values() { return Array.prototype.values.call(this) }
+    forEach(fn, receiver) { Array.prototype.forEach.call(this, fn, receiver) }
+    [Symbol.iterator]() { return this.values() }
   }
   class HTMLCollection {
-    get length() { return children(this).length }
-    item(index) { return children(this)[index >>> 0] ?? null }
+    get length() { return items(this).length }
+    item(index) { return items(this)[index >>> 0] ?? null }
     namedItem(name) {
       const key = String(name)
-      return key ? children(this).find(node => node.id === key || node.name === key) ?? null : null
+      return key ? items(this).find(node => node.id === key || node.name === key) ?? null : null
     }
-    [Symbol.iterator]() { return children(this)[Symbol.iterator]() }
+    [Symbol.iterator]() { return Array.prototype.values.call(this) }
   }
+  const indexKey = /^(0|[1-9]\d*)$/
   const indices = {
     get(target, key, list) {
       if (key in target || typeof key !== 'string') return Reflect.get(target, key, list)
-      return /^\d+$/.test(key) ? children(list)[key] : list.namedItem(key) ?? undefined
+      return indexKey.test(key) ? items(list)[key] : target.namedItem?.(key) ?? undefined
     },
+    has(target, key) {
+      return key in target || typeof key === 'string' && indexKey.test(key) && Number(key) < items(target).length
+    },
+  }
+  function indexed(target, source) {
+    const list = new Proxy(target, indices)
+    sources.set(target, source)
+    sources.set(list, source)
+    return list
+  }
+  function queryAll(root, selector) { return JSON.parse(find(selector, 2, ids.get(root))).map(wrap) }
+
+  // Selector results and mutation records keep a snapshot. Recompute live
+  // collections on demand at most once per document revision.
+  function snapshot(nodes) { return indexed(new NodeList(), () => nodes) }
+  function live(target, query) {
+    let revision, result
+    return indexed(target, () => {
+      const current = read(0, 'revision')
+      if (current !== revision) { result = query(); revision = current }
+      return result
+    })
   }
   class ParentNode {
     get children() {
-      if (!lists.has(this)) {
-        const list = new Proxy(new HTMLCollection(), indices)
-        parents.set(list, this)
-        lists.set(this, list)
+      if (!elementLists.has(this)) {
+        elementLists.set(this, indexed(new HTMLCollection(), () => elementsOf(this)))
       }
-      return lists.get(this)
+      return elementLists.get(this)
     }
-    get childElementCount() { return this.children.length }
-    get firstElementChild() { return this.children[0] ?? null }
-    get lastElementChild() { return children(this.children).at(-1) ?? null }
+    get childElementCount() { return elementsOf(this).length }
+    get firstElementChild() { return elementsOf(this)[0] ?? null }
+    get lastElementChild() { return elementsOf(this).at(-1) ?? null }
     append(...items) { for (const item of items) this.appendChild(asNode(item)) }
     prepend(...items) { const first = this.firstChild; for (const item of items) this.insertBefore(asNode(item), first) }
     replaceChildren(...items) { this.textContent = ''; this.append(...items) }
     querySelector(query) { return wrap(find(String(query), 0, ids.get(this))) }
-    querySelectorAll(query) { return collection(JSON.parse(find(String(query), 2, ids.get(this))).map(wrap)) }
-    getElementsByTagName(name) { return this.querySelectorAll(name) }
-    getElementsByClassName(name) { return this.querySelectorAll('.' + String(name).trim().split(/\s+/).join('.')) }
+    querySelectorAll(query) { return snapshot(queryAll(this, String(query))) }
+    getElementsByTagName(name) {
+      const tag = String(name)
+      return live(new HTMLCollection(), () => {
+        if (tag === '*' || /^[a-z][a-z0-9-]*$/.test(tag)) return queryAll(this, tag)
+        return queryAll(this, '*').filter(node => node.localName === (node.namespaceURI === html ? tag.toLowerCase() : tag))
+      })
+    }
+    getElementsByClassName(name) {
+      const classes = String(name).trim().split(/\s+/)
+      return live(new HTMLCollection(), () => classes[0] ? queryAll(this, '[class]').filter(
+        node => classes.every(token => node.classList.contains(token))) : [])
+    }
   }
   class DocumentFragment extends Node {
     constructor() { return wrap(mutate('#document-fragment', 0, '')) }
   }
 
   class ShadowRoot extends DocumentFragment {
-    get innerHTML() { return this.childNodes.map(serialize).join('') }
+    get innerHTML() { return childrenOf(this).map(serialize).join('') }
     set innerHTML(markup) { this.replaceChildren(document.createRange().createContextualFragment(markup)) }
-    getElementById(id) { return this.querySelectorAll('[id]').find(n => n.id === String(id)) ?? null }
+    getElementById(id) { return queryAll(this, '[id]').find(n => n.id === String(id)) ?? null }
   }
 
   function tokens(node) {
@@ -344,7 +388,7 @@
     get nextElementSibling() { let n = this.nextSibling; while (n && n.nodeType !== 1) n = n.nextSibling; return n }
     get innerHTML() {
       if (this.localName === 'script' || this.localName === 'style') return this.textContent
-      return (this instanceof HTMLTemplateElement ? this.content : this).childNodes.map(serialize).join('')
+      return childrenOf(this instanceof HTMLTemplateElement ? this.content : this).map(serialize).join('')
     }
     set innerHTML(value) { replaceContent(this, 'innerHTML', value) }
     get outerHTML() { return serialize(this) }
@@ -470,7 +514,7 @@
     const radio = node.type === 'radio'
     if (radio ? node.checked : node.type !== 'checkbox') return
     const previous = node.checked, mixed = node.indeterminate
-    const peer = radio && node.name && node.getRootNode().querySelectorAll('input:checked')
+    const peer = radio && node.name && queryAll(node.getRootNode(), 'input:checked')
       .find(el => el.type === 'radio' && el.name === node.name && el.form === node.form)
     if (!radio) node.indeterminate = false
     set(node, 'checked', previous ? '' : '1')
@@ -506,14 +550,14 @@
     select() { this.setSelectionRange(0, this.value.length) }
   }
   class HTMLSelectElement extends HTMLElement {
-    get options() { return this.querySelectorAll('option') }
-    get selectedOptions() { return collection(JSON.parse(get(this, 'selectedOptions')).map(wrap)) }
+    get options() { return this.getElementsByTagName('option') }
+    get selectedOptions() { return live(new HTMLCollection(), () => JSON.parse(get(this, 'selectedOptions')).map(wrap)) }
     get length() { return this.options.length }
     get type() { return this.multiple ? 'select-multiple' : 'select-one' }
-    get selectedIndex() { return this.options.indexOf(this.selectedOptions[0]) }
+    get selectedIndex() { return queryAll(this, 'option').indexOf(this.selectedOptions[0]) }
     set selectedIndex(index) { set(this, 'selectedIndex', Number(index) | 0) }
     get value() { return this.selectedOptions[0]?.value ?? '' }
-    set value(value) { this.selectedIndex = this.options.findIndex(option => option.value === String(value)) }
+    set value(value) { this.selectedIndex = queryAll(this, 'option').findIndex(option => option.value === String(value)) }
     item(index) { return this.options.item(index) }
     add(option, before = null) {
       if (typeof before === 'number') before = this.item(before)
@@ -532,7 +576,10 @@
     set label(value) { this.setAttribute('label', value) }
     get value() { return this.getAttribute('value') ?? this.text }
     set value(value) { this.setAttribute('value', value) }
-    get index() { return this.closest('select')?.options.indexOf(this) ?? 0 }
+    get index() {
+      const select = this.closest('select')
+      return select ? queryAll(select, 'option').indexOf(this) : 0
+    }
     get form() { return this.closest('select')?.form ?? null }
     get selected() { return !!get(this, 'selected') }
     set selected(value) { set(this, 'selected', value ? '1' : '') }
@@ -556,9 +603,9 @@
   class HTMLSlotElement extends HTMLElement {
     assignedNodes(options) {
       const root = this.getRootNode()
-      const nodes = root.host?.childNodes.filter(n => (n.slot ?? '') === this.name) ?? []
+      const nodes = root.host ? childrenOf(root.host).filter(n => (n.slot ?? '') === this.name) : []
       if (!options?.flatten) return nodes
-      return (nodes.length ? nodes : this.childNodes).flatMap(n => n instanceof HTMLSlotElement ? n.assignedNodes(options) : n)
+      return (nodes.length ? nodes : childrenOf(this)).flatMap(n => n instanceof HTMLSlotElement ? n.assignedNodes(options) : n)
     }
     assignedElements(options) { return this.assignedNodes(options).filter(n => n instanceof Element) }
   }
@@ -652,9 +699,7 @@
   }
   class HTMLFormElement extends HTMLElement {
     get elements() {
-      const controls = this.ownerDocument.querySelectorAll('input,textarea,button,select').filter(n => n.form === this)
-      controls.namedItem = name => controls.find(n => n.id === name || n.name === name) ?? null
-      return collection(controls)
+      return live(new HTMLCollection(), () => queryAll(this.ownerDocument, 'input,textarea,button,select').filter(n => n.form === this))
     }
     get length() { return this.elements.length }
     get method() { return (this.getAttribute('method') || 'get').toLowerCase() }
@@ -721,7 +766,7 @@
   }
   function adopt(node, owner) {
     owners.set(node, owner)
-    for (const child of node.childNodes) adopt(child, owner)
+    for (const child of childrenOf(node)) adopt(child, owner)
     return node
   }
 
@@ -754,7 +799,7 @@
   const allElements = new WeakMap()
   class HTMLAllCollection {}
   function all(doc) {
-    const elements = () => doc.querySelectorAll('*')
+    const elements = () => queryAll(doc, '*')
     const named = key => {
       if (!key) return null
       const matches = elements().filter(node => node.id === key ||
@@ -800,7 +845,7 @@
     get currentScript() { return this === doc ? wrap(read(0, 'currentScript')) : null }
     get scripts() { return this.getElementsByTagName('script') }
     get images() { return this.getElementsByTagName('img') }
-    get links() { return this.querySelectorAll('a[href],area[href]') }
+    get links() { return live(new HTMLCollection(), () => queryAll(this, 'a[href],area[href]')) }
     get cookie() { return this === doc ? read(0, 'cookie') : '' }
     set cookie(line) { if (this === doc) write(0, 'cookie', String(line)) }
     get title() { return this === doc ? read(0, 'title') : this.head.querySelector('title')?.textContent ?? '' }
@@ -809,9 +854,14 @@
       const title = this.head.querySelector('title') ?? this.head.appendChild(this.createElement('title'))
       title.textContent = value
     }
+    getElementsByName(name) {
+      const key = String(name)
+      return live(new NodeList(), () => queryAll(this, '[name]').filter(
+        node => node.namespaceURI === html && node.getAttribute('name') === key))
+    }
     getElementById(name) {
       if (this === doc) return wrap(find(String(name), 1))
-      return this.querySelectorAll('[id]').find(node => node.id === String(name)) ?? null
+      return queryAll(this, '[id]').find(node => node.id === String(name)) ?? null
     }
     createElement(name) { return this.createElementNS(html, String(name).toLowerCase()) }
     createElementNS(namespace, name) {
@@ -863,10 +913,10 @@
     CharacterData, Text, Comment, CDATASection, ProcessingInstruction, DocumentFragment, ShadowRoot, HTMLTemplateElement, HTMLInputElement, HTMLTextAreaElement,
     HTMLSelectElement, HTMLOptionElement, Option, HTMLLabelElement, HTMLButtonElement, HTMLImageElement, HTMLIFrameElement, HTMLAnchorElement, HTMLFormElement,
     MediaError, HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, HTMLCanvasElement,
-    HTMLSlotElement, HTMLDivElement, HTMLSpanElement, HTMLScriptElement, HTMLLinkElement, HTMLStyleElement, HTMLAllCollection, HTMLCollection, Audio, Image })
+    HTMLSlotElement, HTMLDivElement, HTMLSpanElement, HTMLScriptElement, HTMLLinkElement, HTMLStyleElement, HTMLAllCollection, HTMLCollection, NodeList, Audio, Image })
 
   // Frameworks use the Web IDL brand to leave native DOM nodes out of reactive proxies.
-  for (const type of [HTMLCollection, Node, Document, Text, Comment, DocumentFragment, ShadowRoot, Element, HTMLElement,
+  for (const type of [HTMLCollection, NodeList, Node, Document, Text, Comment, DocumentFragment, ShadowRoot, Element, HTMLElement,
     SVGElement, SVGSVGElement, MathMLElement, ...Object.values(constructors)]) {
     Object.defineProperty(type.prototype, Symbol.toStringTag, { value: type.name, configurable: true })
   }

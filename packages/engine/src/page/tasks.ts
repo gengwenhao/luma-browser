@@ -3,6 +3,20 @@ import type { Trace } from '../runtime/index.ts'
 
 type Deliver = (id: number, type: string, payload?: string, bytes?: Uint8Array) => void
 
+// Reject browser-controlled fields at the host boundary, even if the page
+// replaces Headers. Luma also reserves credentials and routing overrides.
+// https://fetch.spec.whatwg.org/#forbidden-request-header
+const restricted = new Set([
+  'accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method',
+  'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive',
+  'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via',
+  'authorization', 'user-agent', 'forwarded',
+])
+function allowedHeader(name: string) {
+  return /^[a-z0-9-]+$/.test(name) && !restricted.has(name) &&
+    !/^(?:proxy-|sec-|x-http-method|x-method-override|x-forwarded-|x-real-ip)/.test(name)
+}
+
 // Node owns the clocks and I/O. Only the page may enter the guest or publish a frame.
 export function createTasks(loader: NetworkDocument | undefined, address: () => string, deliver: Deliver,
   painted: () => Promise<void>, trace?: Trace) {
@@ -56,10 +70,8 @@ export function createTasks(loader: NetworkDocument | undefined, address: () => 
     target.hash = ''
     if (rawHeaders.length > 8192) throw new TypeError('Request headers too large')
     const headers: unknown = JSON.parse(rawHeaders)
-    const allowed = (key: string) => ['accept', 'accept-language', 'content-type', 'content-encoding'].includes(key) ||
-      /^x-[a-z0-9-]+$/.test(key) && !/^x-(?:http-method|method-override|forwarded-|real-ip)/.test(key)
     if (!Array.isArray(headers) || !headers.every(pair => Array.isArray(pair) && pair.length === 2 &&
-      typeof pair[0] === 'string' && allowed(pair[0]) && typeof pair[1] === 'string')) {
+      typeof pair[0] === 'string' && allowedHeader(pair[0]) && typeof pair[1] === 'string')) {
       throw new TypeError('Unsupported request headers')
     }
     const controller = new AbortController()

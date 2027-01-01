@@ -1,6 +1,6 @@
 {
   "name": "@luma/desktop",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Native SDL window, navigation and keyboard input for Luma Browser.",
   "private": true,
   "type": "module",

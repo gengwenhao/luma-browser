@@ -1,7 +1,8 @@
 import { loadImage, type Image } from '@napi-rs/canvas'
-import { styleSources, type Element } from '../dom/index.ts'
+import { slotAssignments, styleSources, type Element } from '../dom/index.ts'
 import type { CreateRenderer, ImageFiles } from './index.ts'
 import { pageArtwork } from './artwork.ts'
+import { createCanvases } from './canvas.ts'
 import { createLayoutTree } from './layout.ts'
 import { styleSheet, type Props } from './style.ts'
 import { createMeasurer } from './text.ts'
@@ -16,13 +17,24 @@ async function decodeImages(files: ImageFiles) {
 
 const baseStyles = `
   img, video { max-width: 100%; }
-  span, strong, em, b, i, small, label, time, code { display: inline; }
+  span, strong, em, b, i, small, label, time, code, mark, abbr, bdi, bdo, cite, del, dfn, ins,
+  kbd, q, s, samp, sub, sup, u, var, data, font, big, tt, strike, wbr { display: inline; }
+  bdo { unicode-bidi: isolate-override; }
+  b, strong { font-weight: bolder; }
+  em, i, cite, var, dfn { font-style: italic; }
+  pre { white-space: pre; }
+  pre, code, kbd, samp, tt { font-family: monospace; }
+  ul, ol { margin-block: 1em; padding-inline-start: 40px; }
+  ul { list-style-type: disc; }
+  ol { list-style-type: decimal; }
+  li { display: list-item; }
   slot { display: contents; }
   input { text-align: left; }
-  input[type=submit] { display: inline-flex; justify-content: center; align-items: center; white-space: nowrap; background: #295cbd; color: white; text-align: center; border-radius: 8px; }
+  input:where([type=submit]) { display: inline-flex; justify-content: center; align-items: center; white-space: nowrap; background: #295cbd; color: white; text-align: center; border-radius: 8px; }
   textarea { display: inline-block; text-align: left; padding: 5px 8px; background: white; border: 1px solid #a6b2c8; }
   select { display: inline-block; min-width: 96px; white-space: nowrap; padding: 4px 8px; background: white; border: 1px solid #a6b2c8; border-radius: 4px; }
-  iframe, object, canvas, audio { display: none; }
+  canvas { display: inline-block; }
+  head, title, base, script, style, meta, link, datalist, rp, iframe, object, audio, [hidden] { display: none; }
 `
 const readingStyles = `
   * { box-sizing: content-box; }
@@ -46,21 +58,31 @@ const readingStyles = `
 export const createTaffyRenderer: CreateRenderer = async (doc, files, reading, artwork) => {
   const images = await decodeImages(files)
   const defaults = baseStyles + (reading ? readingStyles : '')
-  const assets = artwork && pageArtwork(artwork, images)
+  const assets = pageArtwork(artwork, images)
   let sources = doc.styles
-  let sheet = styleSheet(sources, defaults, assets?.onFont)
-  if (artwork && assets) await assets.prepare(doc.body, sheet(artwork.width, artwork.height, doc.revision))
+  const bases = new Map<string, string>()
+  if (artwork) for (const [i, base] of artwork.styleBases.entries()) {
+    if (!sources[i]) continue
+    try { bases.set(sources[i]!, new URL(base, artwork.address).href) } catch { /* Invalid stylesheet URL. */ }
+  }
+  let sheet = styleSheet(sources, defaults, assets.onFont, bases)
+  if (artwork) await assets.prepare(doc.body, sheet(artwork.width, artwork.height, doc.revision))
   const measure = createMeasurer()
   // Shared component styles often appear on every item in a list.
   const compiled = new Map<string, typeof sheet>()
   let tree: ReturnType<typeof createLayoutTree> | undefined
   let reusable: ReturnType<typeof sheet>['reusable'] | undefined
-  function cascade(width: number, height: number) {
+  function refreshSheets() {
     if (sources !== doc.styles) {
       sources = doc.styles
-      sheet = styleSheet(sources, defaults)
+      assets.fonts.reset()
+      sheet = styleSheet(sources, defaults, assets.onFont, bases)
+      assets.fonts.restore()
       reusable = undefined
     }
+  }
+  function cascade(width: number, height: number) {
+    refreshSheets()
     const styles = sheet(width, height, doc.revision)
     const scopes = new WeakMap<Element, typeof styles>()
     const shadowSheets = new Map<string, typeof styles>()
@@ -83,17 +105,58 @@ export const createTaffyRenderer: CreateRenderer = async (doc, files, reading, a
       scopes.set(node, result)
       return result
     }
+    const assigned = new WeakMap<Element, Element>()
+    const distributed = new WeakSet<Element>()
+    const occupied = new WeakSet<Element>()
+    function distribute(root: Element) {
+      if (!distributed.has(root)) {
+        for (const [slot, list] of slotAssignments(root, root.host!.children)) {
+          if (list.length) occupied.add(slot)
+          for (const child of list) if (typeof child !== 'string') assigned.set(child, slot)
+        }
+        distributed.add(root)
+      }
+    }
+    function slotFor(node: Element) {
+      const root = node.parent?.shadowRoot
+      if (!root) return
+      distribute(root)
+      return assigned.get(node)
+    }
     const styled = (node: Element, parent: Props) => {
-      const css = scope(node)(node, parent)
-      return assets ? assets.apply(css) : css
+      let context = node.shadowRoot && scope(node.shadowRoot).hostRules(node.shadowRoot)
+      // A slot can itself be assigned to a slot in a nested component.
+      // Each ::slotted() selector sees the flattened list of elements.
+      for (let slot = slotFor(node); slot; slot = slotFor(slot)) {
+        context = scope(slot).slotRules(slot, node, context)
+      }
+      let exposed
+      if (node.attrs.part) {
+        let root = node
+        while (root.parent) root = root.parent
+        if (root.host) exposed = scope(root.host).partRules(root.host, node.attrs.part)
+      }
+      const css = scope(node)(node, parent, context, exposed)
+      return assets.apply(node, css)
     }
     // Geometry-independent reads only need the node's ancestor chain.
     const computed = new WeakMap<Element, Props>()
-    function computedStyle(node: Element): Props {
+    function computedStyle(node: Element): Props | undefined {
       const cached = computed.get(node)
       if (cached) return cached
-      const parent = node.parent?.host ?? node.parent
-      const css = styled(node, parent ? computedStyle(parent) : {})
+      // Unassigned children and replaced fallback content leave the flat
+      // tree. Descendants of display:none still inherit computed values.
+      const parent = node.parent?.shadowRoot ? slotFor(node) : node.parent?.host ?? node.parent
+      if (!parent && node !== doc.body.parent && node !== doc.body) return
+      if (parent?.tag === 'slot' && parent === node.parent) {
+        let root = parent
+        while (root.parent) root = root.parent
+        if (root.host) distribute(root)
+        if (occupied.has(parent)) return
+      }
+      const inherited = parent ? computedStyle(parent) : {}
+      if (!inherited) return
+      const css = styled(node, inherited)
       computed.set(node, css)
       return css
     }
@@ -111,15 +174,18 @@ export const createTaffyRenderer: CreateRenderer = async (doc, files, reading, a
     }
     return current
   }
-  const render = (width: number, height = 0) => {
+  const render = (width: number, height = 0, scrollY = 0) => {
     const styles = stylesFor(width, height)
     if (!tree || !reusable?.(width, height, doc.revision)) {
-      const next = createLayoutTree(doc.body, styles.styled, images, measure)
-      tree?.dispose()
-      tree = next
+      tree ??= createLayoutTree(doc.body, images, measure, artwork)
+      try { tree.update(styles.styled) } catch (error) {
+        tree.dispose()
+        tree = undefined
+        throw error
+      }
       reusable = styles.canReuse
     }
-    return { ...tree.compute(width, height), computedStyle: styles.computedStyle }
+    return { ...tree.compute(width, height, scrollY), computedStyle: (node: Element) => styles.computedStyle(node) ?? {} }
   }
   function computedStyle(node: Element, width: number, height: number) {
     return stylesFor(width, height).computedStyle(node)
@@ -131,8 +197,15 @@ export const createTaffyRenderer: CreateRenderer = async (doc, files, reading, a
   async function addImage(src: string, bytes: Buffer) {
     images.set(src, await loadImage(bytes))
   }
-  return Object.assign(render, { computedStyle, imageSize, addImage, dispose() {
+  function fontFaces(font?: string, text?: string) {
+    refreshSheets()
+    return assets.fonts.list(font, text)
+  }
+  return Object.assign(render, { computedStyle, imageSize, addImage, fontFaces,
+    observedSize: (node: Element) => tree?.observedSize(node),
+    canvas: createCanvases(images, artwork?.address),
+    createFont: assets.createFont, attachFont: assets.fonts.attach, loadFont: assets.loadFont, dispose() {
     tree?.dispose()
-    assets?.dispose()
+    assets.dispose()
   } })
 }

@@ -24,6 +24,7 @@
     "parse5": "8.1.1",
     "playwright-core": "1.63.0",
     "postcss": "8.5.35",
+    "postcss-safe-parser": "7.1.0",
     "quickjs-emscripten": "0.32.0",
     "taffy-layout": "4.1.1",
     "web-streams-polyfill": "4.5.1"

@@ -1,4 +1,5 @@
-import { checked, control, textOf, selectedOptions, optionDisabled, optionText, type Element } from './element.ts'
+import { selector } from './selectors.ts'
+import { canAttachShadow, checked, control, textOf, selectedOptions, optionDisabled, optionText, type Element } from './element.ts'
 
 // A shadow tree has its own cascade. Traverse light children only, in document order.
 export function styleSources(root: Element) {
@@ -21,16 +22,118 @@ export abstract class ElementTree {
   abstract readonly documentElement: Element
   protected readonly nodes = new Map<number, Element>()
   #elements = 0
+  #nextCollection = 8192
+  #nodeLimit = 32768
+  #elementLimit = 12000
+  protected readonly templateOwners = new WeakMap<Element, Element>()
 
-  // Text, comments and fragments now have identities too. Keep the original element
-  // budget and a second limit covering all handles, including detached nodes.
+  // Text, comments and fragments have identities as well as elements.
   protected checkCapacity(element: boolean) {
-    if (this.nodes.size >= 32768 || (element && ++this.#elements > 12000)) throw new Error('Document too complex')
+    if (this.nodes.size >= this.#nodeLimit || element && this.#elements >= this.#elementLimit) throw new Error('Document too complex')
+    if (element) this.#elements++
+  }
+
+  get needsCollection() { return this.nodes.size >= this.#nextCollection }
+
+  // A disconnected root can be retained by a reference to any descendant.
+  // Mark whole trees, including inert template contents and closed shadows.
+  collect(handles: number[]) {
+    const roots = new Map<Element, Element>()
+    const root = (node: Element): Element => {
+      const known = roots.get(node)
+      if (known) return known
+      const parent = node.parent ?? node.host ?? this.templateOwners.get(node)
+      // A detached template can itself be placed inside its inert content.
+      roots.set(node, node)
+      const top = parent ? root(parent) : node
+      roots.set(node, top)
+      return top
+    }
+    const keep = new Set([this.documentElement])
+    for (const id of handles) {
+      const node = this.nodes.get(id)
+      if (node) keep.add(root(node))
+    }
+    for (const node of this.nodes.values()) {
+      if (node.picture?.pending) keep.add(root(node))
+    }
+    let detached = 0, detachedElements = 0
+    for (const node of this.nodes.values()) {
+      const owner = root(node)
+      if (!keep.has(owner)) {
+        if (!node.tag.startsWith('#')) this.#elements--
+        this.parserOwners.delete(node)
+        this.release(node)
+      } else if (owner !== this.documentElement) {
+        detached++
+        if (!node.tag.startsWith('#')) detachedElements++
+      }
+    }
+    // During client navigation a page can retain old trees while building
+    // the next one. Give those trees a separate, bounded allowance only
+    // after tracing them. Initial parsing keeps the smaller limits.
+    this.#nodeLimit = 32768 + Math.min(detached, 65536)
+    this.#elementLimit = 12000 + Math.min(detachedElements, 24000)
+    this.#nextCollection = Math.max(8192, this.nodes.size + 4096)
+  }
+  protected release(node: Element) {
+    if (node.picture) node.picture = undefined
+    this.nodes.delete(node.nodeId)
   }
   #styles: string[] = []
+  #dependencies?: Set<string>
   #styled = -1
   readonly scripts: string[] = []
-  revision = 0
+  readonly declarativeRoots: [number, number, string][] = []
+  abstract templateContent(node: Element): Element
+  abstract remove(node: Element): void
+
+  // Only the document parser enables declarative roots. A template inserted
+  // by innerHTML stays inert, and a second template cannot replace a root.
+  protected attachDeclarativeRoots(root = this.documentElement) {
+    for (const child of root.children) {
+      if (typeof child === 'string') continue
+      const mode = child.attrs.shadowrootmode?.toLowerCase()
+      if (child.tag === 'template' && (mode === 'open' || mode === 'closed') && !root.shadowRoot && canAttachShadow(root)) {
+        const content = this.templateContent(child)
+        this.remove(child)
+        content.host = root
+        root.shadowRoot = content
+        this.declarativeRoots.push([root.nodeId, content.nodeId, mode])
+        this.attachDeclarativeRoots(content)
+      } else this.attachDeclarativeRoots(child)
+    }
+  }
+  #revision = 0
+  get revision() { return this.#revision }
+  // Images, adopted stylesheets and other changes without a local owner
+  // invalidate the whole tree. Ordinary writes dirty only the ancestor path.
+  set revision(value: number) {
+    this.#revision = value
+    if (this.documentElement.styleRevision != null) this.documentElement.styleRevision = value
+  }
+
+  protected invalidate(node: Element) {
+    this.invalidateLayout(node)
+    if (node.styleRevision != null) node.styleRevision = this.#revision
+    if (node.parent) node.parent.childStyleRevision = this.#revision
+  }
+
+  invalidateLayout(node: Element) {
+    const version = ++this.#revision
+    if (node.styleRevision == null) return
+    const dirty = (start: Element) => {
+      for (let at: Element | undefined = start; at && at.subtreeRevision !== version; at = at.parent ?? at.host) {
+        at.subtreeRevision = version
+        // A light child also participates in the layout of the slot's
+        // ancestors. A slot can itself be passed through a nested host.
+        if (at.shadowRoot) for (const child of this.descendants(at.shadowRoot)) {
+          if (child.tag === 'slot') dirty(child)
+        }
+      }
+    }
+    dirty(node)
+  }
 
   protected *descendants(root: Element): Generator<Element> {
     for (const child of root.children) {
@@ -38,6 +141,18 @@ export abstract class ElementTree {
       yield child
       yield* this.descendants(child)
     }
+  }
+
+  protected *matching(query: string, scope?: Element) {
+    const rules = selectors(query)
+    if (!rules.length) return
+    const root = scope ?? this.documentElement
+    if (!scope && rules.some(rule => rule.matches(root))) yield root
+    for (const node of this.descendants(root)) if (rules.some(rule => rule.matches(node))) yield node
+  }
+
+  matches(node: Element, query: string) {
+    return selectors(query).some(rule => rule.matches(node))
   }
 
   *elements() {
@@ -50,27 +165,53 @@ export abstract class ElementTree {
   get styles() {
     if (this.#styled === this.revision) return this.#styles
     const sources = styleSources(this.documentElement)
-    if (sources.length !== this.#styles.length || sources.some((s, i) => s !== this.#styles[i])) this.#styles = sources
+    if (sources.length !== this.#styles.length || sources.some((s, i) => s !== this.#styles[i])) {
+      this.#styles = sources
+      this.#dependencies = undefined
+    }
     this.#styled = this.revision
     return this.#styles
   }
 
-  // A script can move or clone entire subtrees, so resolve ownership from the live document.
-  #owner(node?: Element) {
-    if (!node || !['input', 'textarea', 'button', 'select'].includes(node.tag)) return
-    let ancestor = node.parent
-    let form: Element | undefined
-    while (ancestor && ancestor !== this.documentElement) {
-      if (!form && ancestor.tag === 'form') form = ancestor
-      ancestor = ancestor.parent
+  // Only skip invalidation for a current light-DOM cascade. Scan once per
+  // stylesheet change, including both selectors and generated attr() content.
+  protected changed(node: Element, name: string) {
+    const key = name === 'focused' ? ':focus' : /^(?:attr|remove)\.(data-[\w-]+)$/.exec(name)?.[1]
+    if (key && this.#styled === this.revision) {
+      let root = node
+      while (root.parent) root = root.parent
+      if (root === this.documentElement && !node.shadowRoot) {
+        if (!this.#dependencies) {
+          this.#dependencies = new Set()
+          for (const css of this.#styles) {
+            for (const [token] of css.matchAll(/:focus|data-[\w-]+/gi)) this.#dependencies.add(token.toLowerCase())
+          }
+        }
+        if (!this.#dependencies.has(key.toLowerCase())) return
+      }
     }
-    if (!ancestor) return
-    if (node.attrs.form !== undefined) {
+    // Checkedness and selectedness can affect a peer outside this subtree.
+    if (name === 'checked' || name === 'selected' || name === 'selectedIndex') this.revision++
+    else this.invalidate(node)
+  }
+
+  // A script can move or clone entire subtrees, so resolve ownership from the live document.
+  protected readonly parserOwners = new Map<Element, Element>()
+  #owner(node?: Element) {
+    if (!node || !['input', 'textarea', 'button', 'select', 'fieldset', 'object', 'output', 'img'].includes(node.tag)) return
+    let root = node
+    let form: Element | undefined
+    while (root.parent) {
+      root = root.parent
+      if (!form && root.tag === 'form') form = root
+    }
+    if ((root === this.documentElement || root.host) && node.tag !== 'img' && node.attrs.form !== undefined) {
       if (!node.attrs.form) return
-      const explicit = this.getElementById(node.attrs.form)
+      const explicit = root === this.documentElement ? this.getElementById(node.attrs.form)
+        : [...this.descendants(root)].find(el => el.attrs.id === node.attrs.form)
       return explicit?.tag === 'form' ? explicit : undefined
     }
-    return form
+    return this.parserOwners.get(node) ?? form
   }
 
   formOwner(id: number) { return this.#owner(this.nodes.get(id)) }
@@ -95,7 +236,7 @@ export abstract class ElementTree {
     const query = new URLSearchParams()
     const formId = form.attrs.id && this.getElementById(form.attrs.id) === form ? form.attrs.id : undefined
     for (const node of this.descendants(this.documentElement)) {
-      if (!node.attrs.name || 'disabled' in node.attrs) continue
+      if (!node.attrs.name || 'disabled' in node.attrs || !['input', 'textarea', 'button', 'select'].includes(node.tag)) continue
       if (node.attrs.form !== undefined ? node.attrs.form !== formId : this.#owner(node) !== form) continue
       if (node.attrs.type?.toLowerCase() === 'password' && method !== 'post') return
       if (node.tag === 'select') {
@@ -115,16 +256,17 @@ export abstract class ElementTree {
     return { url }
   }
 
-  getElementById(id: string) {
-    if (!id) return null
-    if (this.documentElement.attrs.id === id) return this.documentElement
-    for (const node of this.descendants(this.documentElement)) if (node.attrs.id === id) return node
-    return null
-  }
+  abstract getElementById(id: string): Element | null
 
   node(id: number) {
     const item = this.nodes.get(id)
     if (!item) throw new Error('Unknown node')
     return item
   }
+}
+
+function selectors(query: string) {
+  const single = selector(query)
+  if (single) return [single]
+  return query.split(',').map(part => selector(part)).filter(rule => rule !== undefined)
 }

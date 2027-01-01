@@ -1,9 +1,11 @@
 import { createCanvas, Path2D, type SKRSContext2D } from '@napi-rs/canvas'
 import { checked } from '../dom/index.ts'
-import type { Box, Frame } from './frame.ts'
-import { fillBackground } from './background.ts'
+import type { Frame } from './frame.ts'
+import { drawBackdrop, drawGradientMask, drawLayer, fillBackground, imageRect } from './background.ts'
 import { px, words } from './style.ts'
 import { font } from './text.ts'
+import { drawIcon } from './svg.ts'
+import { canvasBitmap } from './canvas.ts'
 
 export type Selection = { text: string; cursor: number; anchor?: number; selected: boolean; fieldId?: number }
 
@@ -28,43 +30,9 @@ export function drawTextField(ctx: SKRSContext2D, value: string, x: number, y: n
   ctx.restore()
 }
 
-function drawIcon(ctx: SKRSContext2D, box: Box) {
-  const { node, x, y, width, height, color = 'black' } = box
-  const view = node.attrs.viewBox?.split(/[ ,]+/).map(Number)
-  if (!view || view.length !== 4 || !view.every(Number.isFinite)) return
-  const [left = 0, top = 0, w = 0, h = 0] = view
-  if (w <= 0 || h <= 0) return
-  ctx.save()
-  ctx.clip()
-  const scale = Math.min(width / w, height / h)
-  ctx.translate(x + (width - w * scale) / 2, y + (height - h * scale) / 2)
-  ctx.scale(scale, scale)
-  ctx.translate(-left, -top)
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-  for (const child of node.children) {
-    if (typeof child === 'string' || child.tag !== 'path') continue
-    const { d, fill = box.fill ?? node.attrs.fill ?? 'black', stroke = node.attrs.stroke } = child.attrs
-    if (!d || d.length > 8192) continue
-    try {
-      const path = new Path2D(d)
-      if (fill !== 'none') {
-        ctx.fillStyle = fill === 'currentColor' ? color : fill
-        ctx.fill(path)
-      }
-      if (stroke && stroke !== 'none') {
-        ctx.strokeStyle = stroke === 'currentColor' ? color : stroke
-        ctx.lineWidth = Number(node.attrs['stroke-width']) || 1
-        ctx.stroke(path)
-      }
-    } catch { /* Invalid path data leaves this shape empty. */ }
-  }
-  ctx.restore()
-}
-
 // The native window and PNG exporter share the same drawing operations.
 export function paint(ctx: SKRSContext2D, frame: Frame, hover?: number, editing?: Selection,
-  viewport?: { top: number; bottom: number; width?: number }) {
+  viewport?: { top: number; bottom: number; width?: number }, maskDepth = 0) {
   ctx.lang = 'zh-CN'
   ctx.textBaseline = 'middle'
   if (frame.surface) ctx.drawImage(frame.surface, 0, 0)
@@ -74,32 +42,64 @@ export function paint(ctx: SKRSContext2D, frame: Frame, hover?: number, editing?
     ctx.fillRect(0, 0, viewport?.width ?? ctx.canvas.width, Math.max(frame.height, viewport?.bottom ?? ctx.canvas.height))
     ctx.restore()
   }
-  for (const item of frame.drawings) {
-    if (viewport && !item.fixed) {
-      const half = 'text' in item ? 192 : 0
-      const bottom = item.y + ('text' in item ? half : item.height)
-      if (item.y - half > viewport.bottom || bottom < viewport.top) continue
+  for (let i = 0; i < frame.drawings.length; i++) {
+    const visual = frame.drawings[i]!
+    const mask = 'node' in visual && visual.gradientMask
+    const start = i
+    if (mask) i += mask.count - 1
+    if (viewport && !visual.fixed) {
+      const half = 'text' in visual ? Math.max(192, (visual.height ?? 0) / 2) : 0
+      const bottom = visual.y + ('text' in visual ? half : visual.height)
+      if (visual.y - half > viewport.bottom || bottom < viewport.top) continue
+    }
+    if (visual.placement) {
+      const [a, b, c, d] = visual.placement.matrix
+      if (a * d === b * c) continue
     }
     ctx.save()
-    if (item.fixed && viewport) ctx.translate(0, viewport.top)
-    if (item.opacity != null) ctx.globalAlpha = item.opacity
-    for (let clip = item.clip; clip; clip = clip.clip) {
+    if (visual.fixed && viewport) ctx.translate(0, viewport.top)
+    if (mask && 'node' in visual) {
+      if (maskDepth < 8) drawGradientMask(ctx, visual, mask.source, target => {
+        const drawings = frame.drawings.slice(start, i + 1)
+        drawings[0] = { ...visual, gradientMask: undefined }
+        paint(target, { ...frame, background: undefined, surface: undefined, drawings }, hover, editing, undefined, maskDepth + 1)
+      })
+      ctx.restore()
+      continue
+    }
+    if (visual.opacity != null) ctx.globalAlpha = visual.opacity
+    for (let clip = visual.clip; clip; clip = clip.clip) {
+      const previous = clip.placement && ctx.getTransform()
+      if (clip.placement) ctx.transform(...clip.placement.matrix)
+      const { x, y, width, height } = clip.placement?.local ?? clip
       ctx.beginPath()
-      ctx.roundRect(clip.x, clip.y, clip.width, clip.height, clip.radius)
+      if (clip.axis === 'x') ctx.rect(x, 0, width, Math.max(frame.height, viewport?.bottom ?? ctx.canvas.height))
+      else if (clip.axis === 'y') ctx.rect(0, y, viewport?.width ?? ctx.canvas.width, height)
+      else ctx.roundRect(x, y, width, height, clip.radius)
       ctx.clip()
+      if (previous) ctx.setTransform(previous)
+    }
+    let item = visual
+    if (visual.placement) {
+      const { local, matrix } = visual.placement
+      ctx.transform(...matrix)
+      item = 'text' in visual ? { ...visual, ...local, y: local.y + local.height / 2 } : { ...visual, ...local }
     }
     if ('text' in item) {
       ctx.letterSpacing = item.spacing
       ctx.fillStyle = item.color
       ctx.font = item.font
-      ctx.fillText(item.text, item.x, item.y)
+      const prefix = item.override === 'rtl' ? '\u202e' : '\u202d'
+      ctx.fillText(item.override ? prefix + item.text + '\u202c' : item.text, item.x, item.y)
       ctx.restore()
       continue
     }
-    const { x, y, width, height, radius, background, image, node } = item
+    const { x, y, width, height, radius, background, node } = item
+    const image = node.tag === 'canvas' ? canvasBitmap(node) : item.image
     if (!width || !height) { ctx.restore(); continue }
     ctx.beginPath()
     ctx.roundRect(x, y, width, height, radius)
+    if (item.backdropBlur) drawBackdrop(ctx, item, item.backdropBlur)
     if (background) {
       ctx.save()
       if (item.shadow && item.shadow !== 'none' && !item.shadow.includes('inset')) {
@@ -112,10 +112,12 @@ export function paint(ctx: SKRSContext2D, frame: Frame, hover?: number, editing?
           ctx.shadowBlur = Math.min(128, Math.max(0, offsets[2] ?? 0))
         }
       }
-      fillBackground(ctx, item, background)
+      if (item.mask) drawLayer(ctx, item, item.mask, background)
+      else fillBackground(ctx, item, background)
       ctx.restore()
     }
-    if (node.tag === 'svg') drawIcon(ctx, item)
+    if (item.backgroundImage) drawLayer(ctx, item, item.backgroundImage)
+    if (item.icon) drawIcon(ctx, item, item.icon)
     if (item.check) {
       const selected = checked(node)
       const radio = item.check === 'radio'
@@ -166,15 +168,12 @@ export function paint(ctx: SKRSContext2D, frame: Frame, hover?: number, editing?
       if (area.width && area.height) {
         const fit = item.objectFit
         if (fit === 'contain' || fit === 'cover' || fit === 'none' || fit === 'scale-down') {
-          const sx = area.width / image.width, sy = area.height / image.height
-          const scale = fit === 'cover' ? Math.max(sx, sy) : fit === 'none' ? 1
-            : fit === 'scale-down' ? Math.min(sx, sy, 1) : Math.min(sx, sy)
-          const w = image.width * scale, h = image.height * scale
+          const rect = imageRect(area, { image, size: fit, position: 'center' })
           const clip = new Path2D()
           clip.rect(area.x, area.y, area.width, area.height)
           ctx.save()
           ctx.clip(clip)
-          ctx.drawImage(image, area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h)
+          ctx.drawImage(image, rect.x, rect.y, rect.width, rect.height)
           ctx.restore()
         } else ctx.drawImage(image, area.x, area.y, area.width, area.height)
       }
@@ -182,13 +181,20 @@ export function paint(ctx: SKRSContext2D, frame: Frame, hover?: number, editing?
     const lines = item.borders
     if (lines?.some(Boolean)) {
       ctx.save()
-      ctx.clip()
-      const first = lines[0]
-      if (first && lines.every(line => line?.size === first.size && line.color === first.color)) {
-        ctx.lineWidth = first.size * 2
-        ctx.strokeStyle = first.color
-        ctx.stroke()
+      const first = lines.find(line => line)
+      if (first && lines.every(line => !line || line.size === first.size && line.color === first.color)) {
+        // The inner edge can meet the outer edge on an open side of a joined control.
+        const [top = 0, right = 0, bottom = 0, left = 0] = lines.map(line => line?.size)
+        const ring = new Path2D()
+        ring.roundRect(x, y, width, height, radius)
+        if (width > left + right && height > top + bottom) {
+          const inner = [radius].flat().map(r => Math.max(0, r - first.size))
+          ring.roundRect(x + left, y + top, width - left - right, height - top - bottom, inner)
+        }
+        ctx.fillStyle = first.color
+        ctx.fill(ring, 'evenodd')
       } else {
+        ctx.clip()
         lines.forEach((line, side) => {
           if (!line) return
           ctx.fillStyle = line.color

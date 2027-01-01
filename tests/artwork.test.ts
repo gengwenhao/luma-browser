@@ -8,6 +8,26 @@ const require = createRequire(import.meta.resolve('@luma/engine'))
 const face = readFileSync(require.resolve('@fontsource-variable/noto-sans-sc/files/noto-sans-sc-latin-wght-normal.woff2'))
 const { GlobalFonts } = require('@napi-rs/canvas')
 
+test('backdrop blur samples earlier pixels at device scale and leaves foreground and clipped pixels sharp', async t => {
+  const page = await openPage(`<style>
+    body{background:blue} div{width:80px;height:64px;background:red}
+    section{position:absolute;left:20px;top:16px;width:120px;height:32px;backdrop-filter:blur(6px)}
+    b{position:absolute;left:58px;width:4px;height:8px;background:lime}
+    footer{position:absolute;top:48px;width:100%;height:16px;backdrop-filter:blur(-6px)}
+  </style><div></div><section><b></b></section><footer></footer>`, 160)
+  t.after(page.close)
+  for (const scale of [1, 2]) {
+    const ctx = rasterize(page.frame, 160, scale).getContext('2d')
+    const color = (x: number, y: number) => [...ctx.getImageData(x * scale, y * scale, 1, 1).data]
+    assert.deepEqual(color(79, 10), [255, 0, 0, 255])
+    assert.deepEqual(color(80, 20), [0, 255, 0, 255])
+    assert.deepEqual(color(80, 55), [0, 0, 255, 255])
+    const [red, green, blue, alpha] = color(80, 32)
+    assert.ok(red! > 95 && blue! > 95 && green === 0 && alpha === 255)
+    assert.deepEqual(color(20, 32), [255, 0, 0, 255])
+  }
+})
+
 test('anonymous CDN assets honor CORS, stylesheet bases, visibility and page-local font lifetimes', async t => {
   const source = await openPage('<div style="height:40px;background:#cc3333"></div>', 120)
   const png = rasterize(source.frame, 120).toBuffer('image/png')
@@ -58,6 +78,29 @@ test('anonymous CDN assets honor CORS, stylesheet bases, visibility and page-loc
   assert.equal(GlobalFonts.has(alias), false)
 })
 
+test('closing a previous document keeps shared webfonts alive for generated icons', async t => {
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    if (url.pathname.endsWith('.woff2')) return new Response(face, { headers: { 'Content-Type': 'font/woff2' } })
+    return new Response(`<style>
+      @font-face { font-family: Icons; src:url("${url.pathname}.woff2") }
+      i::before { content:"A"; font-family: Icons }
+    </style><i></i>`, { headers: { 'Content-Type': 'text/html' } })
+  })
+  const load = (path: string) => openURL('https://site.example.com/' + path, 320, 240, new AbortController().signal)
+  const first = await load('home')
+  t.after(first.close)
+  const second = await load('results')
+  t.after(second.close)
+  const glyph = second.frame.drawings.find(d => 'text' in d && d.text === 'A')
+  assert.ok(glyph && 'font' in glyph)
+  const alias = /"(LumaWeb\d+)"/.exec(glyph.font)?.[1]
+  assert.ok(alias && GlobalFonts.has(alias))
+  first.close()
+  assert.equal(GlobalFonts.has(alias), true)
+  second.close()
+  assert.equal(GlobalFonts.has(alias), false)
+})
+
 test('external active content, private hosts and invalid font data are not usable assets', async t => {
   const seen: string[] = []
   const base = 'https://site.example.com/'
@@ -91,6 +134,74 @@ test('a cancelled page disposes resources allocated during renderer initializati
   })
   await assert.rejects(engine.openURL('https://site.example.com/', 700, 480, controller.signal), { name: 'AbortError' })
   assert.equal(disposed, 1)
+})
+
+test('inline SVG in a link paints into its content box and reserves its padding', async t => {
+  const page = await openPage('<a style="display:inline" href="#">' +
+    '<svg style="display:inline;box-sizing:content-box;padding:4px 8px;width:20px;height:10px" viewBox="0 0 20 10">' +
+    '<path d="M0 0H20V10H0Z" fill="red"/></svg></a>', 120)
+  t.after(page.close)
+  const ctx = rasterize(page.frame, 120).getContext('2d')
+  const sample = (x: number, y: number) => [...ctx.getImageData(x, y, 1, 1).data]
+  assert.equal(page.frame.boxes.find(b => b.node.tag === 'a')?.width, 36)
+  assert.deepEqual(sample(5, 10), [255, 255, 255, 255])
+  assert.deepEqual(sample(10, 3), [255, 255, 255, 255])
+  assert.deepEqual(sample(10, 5), [255, 0, 0, 255])
+  assert.deepEqual(sample(25, 13), [255, 0, 0, 255])
+  assert.deepEqual(sample(30, 10), [255, 255, 255, 255])
+})
+
+test('SVG primitives inherit CSS and ignore invalid dimensions', async t => {
+  const page = await openPage(`<style>svg g{fill:#123456} line,polyline{stroke:red;stroke-width:2}</style>
+    <svg width="100" height="20"><g>
+    <ellipse cx="10" cy="10" rx="8" ry="4"/><polygon points="20,20 30,0 40,20"/>
+    <line x1="40" y1="10" x2="60" y2="10"/><polyline points="60 10 80 10"/>
+    <rect x="100" width="-20" height="20"/><circle cx="90" cy="10" r="-6"/></g></svg>`, 120)
+  t.after(page.close)
+  const ctx = rasterize(page.frame, 120).getContext('2d')
+  const sample = (x: number) => [...ctx.getImageData(x, 10, 1, 1).data]
+  for (const x of [10, 30]) assert.deepEqual(sample(x), [18, 52, 86, 255])
+  for (const x of [50, 70]) assert.deepEqual(sample(x), [255, 0, 0, 255])
+  assert.deepEqual(sample(90), [255, 255, 255, 255])
+})
+
+test('inline SVG groups inherit paint, allow path overrides and skip inactive definitions', async t => {
+  const page = await openPage(`<svg viewBox="0 0 60 20" width="60" height="20" style="color:#336699">
+    <g fill="currentColor"><g><path d="M0 0H20V20H0Z"/></g>
+      <path d="M20 0H40V20H20Z" fill="#ff6600"/></g>
+    <defs><path d="M0 0H60V20H0Z" fill="red"/></defs>
+  </svg>`, 120)
+  t.after(page.close)
+  const ctx = rasterize(page.frame, 120).getContext('2d')
+  const color = (x: number) => [...ctx.getImageData(x, 10, 1, 1).data]
+  assert.deepEqual(color(10), [51, 102, 153, 255])
+  assert.deepEqual(color(30), [255, 102, 0, 255])
+  assert.notDeepEqual(color(50), [255, 0, 0, 255])
+})
+
+test('gradient masks fade the entire layer without clearing earlier content or masking siblings', async t => {
+  const page = await openPage('<main style="background:red;padding:12px;width:124px">' +
+    '<section style="mask:linear-gradient(to right,transparent 25%,black 75%);background:blue">' +
+    '<div style="position:relative;height:70px;background:lime"></div></section>' +
+    '<div style="height:15px;background:blue"></div></main>', 235)
+  t.after(page.close)
+  const ctx = rasterize(page.frame, 235).getContext('2d')
+  const pixel = (x: number, y = 35) => [...ctx.getImageData(x, y, 1, 1).data]
+  assert.deepEqual(pixel(18), [255, 0, 0, 255])
+  assert.deepEqual(pixel(102), [0, 255, 0, 255])
+  assert.ok(pixel(62)[0]! > 120 && pixel(62)[1]! > 120)
+  assert.deepEqual(pixel(18, 88), [0, 0, 255, 255])
+})
+
+test('a joined field paints its rounded end and leaves the connecting edge open', async t => {
+  const page = await openPage(`<div style="width:120px;height:40px;background:white;border:3px solid black;
+    border-right:0;border-radius:20px 0 0 20px"></div>`, 160)
+  t.after(page.close)
+  const ctx = rasterize(page.frame, 160).getContext('2d')
+  const rgb = (x: number, y: number) => [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3)
+  assert.deepEqual(rgb(6, 6), [0, 0, 0])
+  assert.deepEqual(rgb(118, 1), [0, 0, 0])
+  assert.deepEqual(rgb(118, 20), [255, 255, 255])
 })
 
 test('a background position without a color does not paint over earlier content', async t => {

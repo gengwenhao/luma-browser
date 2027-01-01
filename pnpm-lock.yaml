@@ -235,6 +235,9 @@ importers:
       postcss:
         specifier: 8.5.35
         version: 8.5.35
+      postcss-safe-parser:
+        specifier: 7.1.0
+        version: 7.1.0(postcss@8.5.35)
       quickjs-emscripten:
         specifier: 0.32.0
         version: 0.32.0
@@ -755,6 +758,12 @@ packages:
     resolution: {integrity: sha512-rYCsBF/M5HjUch52bbtVONEFjv6Xu8sm8h72dNlR5bzIE1fvC/bxgspzkjSfU+MweEMmPM8KJebG6nnyxo5mCg==}
     engines: {node: '>=20'}
     hasBin: true
+
+  postcss-safe-parser@7.1.0:
+    resolution: {integrity: sha512-1WzZxRLaAFwEh6Do+zyGpjWV3nGJNxxhuh7Ubu/q1ICImMgZJnLwhoaEpRbG4pJppp2Y1ncL9ffA2f+LhrefQg==}
+    engines: {node: '>=18.0'}
+    peerDependencies:
+      postcss: ^8.4.31
 
   postcss@8.5.35:
     resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==}
@@ -1285,6 +1294,10 @@ snapshots:
   picocolors@1.1.1: {}
 
   playwright-core@1.63.0: {}
+
+  postcss-safe-parser@7.1.0(postcss@8.5.35):
+    dependencies:
+      postcss: 8.5.35
 
   postcss@8.5.35:
     dependencies:

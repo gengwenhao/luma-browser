@@ -191,3 +191,54 @@ test('responsive images reselect on resize, reject broken data and abort outstan
   page.close()
   assert.equal(pending?.aborted, true)
 })
+
+test('font subsets load after first paint with bounded requests, concurrency and decompressed sizes', async () => {
+  let active = 0, peak = 0, requests = 0
+  const signal = new AbortController().signal
+  const loader = await defaultModules.loadDocument('https://site.example.com/', signal, 'desktop', {
+    async send(url) {
+      if (url.pathname === '/') return new Response('<main/>', { headers: { 'Content-Type': 'text/html' } })
+      requests++
+      peak = Math.max(peak, ++active)
+      await new Promise(resolve => setImmediate(resolve))
+      active--
+      const bytes = Buffer.from(face)
+      if (url.pathname === '/large') bytes.writeUInt32BE(5 * 1024 * 1024, 16)
+      return new Response(bytes, { headers: { 'Content-Type': 'font/woff2' } })
+    },
+  })
+  assert.equal(await loader.artwork!('/large', 'font', signal), undefined)
+  const subsets = await Promise.all(Array.from({ length: 20 }, (_, i) => loader.artwork!('/' + i, 'font', signal)))
+  assert.equal(requests, 16)
+  assert.equal(peak, 3)
+  assert.equal(subsets.filter(Boolean).length, 15)
+})
+
+test('single-face font directories must fit the response and cannot overlap', async () => {
+  const signal = new AbortController().signal
+  // Exercise the transport only. Outline decoding is the native renderer's job.
+  const tables = ['head', 'cmap', 'maxp', 'name', 'hhea', 'hmtx']
+  const directory = 12 + 16 * tables.length
+  const file = Buffer.alloc(directory + tables.length * 64)
+  file.writeUInt32BE(0x10000)
+  file.writeUInt16BE(tables.length, 4)
+  tables.forEach((name, i) => {
+    file.write(name, 12 + 16 * i)
+    file.writeUInt32BE(directory + 64 * i, 20 + 16 * i)
+    file.writeUInt32BE(64, 24 + 16 * i)
+  })
+  file.writeUInt32BE(0x5f0f3cf5, directory + 12)
+  const loader = await defaultModules.loadDocument('https://site.example.com/', signal, 'desktop', {
+    async send({ pathname }) {
+      if (pathname === '/') return new Response('<main/>', { headers: { 'Content-Type': 'text/html' } })
+      const bytes = Buffer.from(file)
+      if (pathname === '/cff') bytes.write('OTTO')
+      if (pathname === '/overlap') bytes.writeUInt32BE(directory, 36)
+      if (pathname === '/short') bytes.writeUInt32BE(file.length, 24)
+      if (pathname === '/magic') bytes.writeUInt32BE(0, directory + 12)
+      return new Response(bytes, { headers: { 'Content-Type': pathname === '/wrong' ? 'font/woff2' : 'font/ttf' } })
+    },
+  })
+  for (const path of ['/true', '/cff']) assert.equal((await loader.artwork!(path, 'font', signal))?.length, file.length)
+  for (const path of ['/overlap', '/short', '/magic', '/wrong']) assert.equal(await loader.artwork!(path, 'font', signal), undefined)
+})

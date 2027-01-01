@@ -184,18 +184,23 @@ test('image loading checks the type, size and origin and displays a WebP poster'
   const source = await openPage('<div style="height:40px;background:#a38674"></div>', 80)
   const webp = rasterize(source.frame, 80).toBuffer('image/webp')
   const wide = rasterize(source.frame, 2049).toBuffer('image/png')
+  const tooWide = rasterize(source.frame, 4097).toBuffer('image/png')
+  const tooManyPixels = rasterize({ ...source.frame, height: 2049 }, 2049).toBuffer('image/png')
   source.close()
   const server = createServer((req, res) => {
     const send = (type: string, body: string | Buffer) => res.writeHead(200, { 'Content-Type': type }).end(body)
     if (req.url === '/poster') return send('image/webp', webp)
     if (req.url === '/fake') return send('image/png', webp)
     if (req.url === '/wide') return send('image/png', wide)
+    if (req.url === '/too-wide') return send('image/png', tooWide)
+    if (req.url === '/too-many-pixels') return send('image/png', tooManyPixels)
     if (req.url === '/static') return send('image/svg+xml',
       '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="M0 0L0 24L24 0Z"/></svg>')
     if (req.url === '/external') return send('image/svg+xml',
       '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image href="/other"/></svg>')
     send('text/html', `<video poster="/poster" style="width:160px"></video>
-      <img src="/static"><img src="/wide"><img src="/fake"><img src="/external">
+      <img src="/static"><img src="/wide" style="width:200px"><img src="/fake"><img src="/external">
+      <img src="/too-wide"><img src="/too-many-pixels">
       <img src="https://other.invalid/image.png">`)
   })
   server.listen(0, '127.0.0.1')
@@ -206,7 +211,7 @@ test('image loading checks the type, size and origin and displays a WebP poster'
   const page = await openURL('http://127.0.0.1:' + addr.port, 600, 480, new AbortController().signal)
   t.after(page.close)
   const images = page.frame.boxes.filter(box => box.image)
-  assert.deepEqual(images.map(box => [box.node.tag, box.width, box.height]), [['video', 160, 80], ['img', 24, 24]])
+  assert.deepEqual(images.map(box => [box.node.tag, box.width, box.height]), [['video', 160, 80], ['img', 24, 24], ['img', 200, 4]])
 })
 
 test('only eligible image requests count toward the per-page limit', async t => {

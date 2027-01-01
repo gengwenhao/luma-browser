@@ -1,9 +1,9 @@
 // Constructed sheets can be shared by several roots. Replacing their contents
 // updates all adopters without creating artificial nodes in the document.
-((bridge, ids) => {
-  const adopted = new WeakMap()
-  const sheets = new WeakMap()
-  const owners = new WeakMap()
+((bridge, ids, privateSlot) => {
+  const adopted = privateSlot()
+  const sheets = privateSlot()
+  const owners = privateSlot()
   const handles = new WeakMap()
   const contents = new WeakMap()
 
@@ -88,7 +88,7 @@
         const list = Array.from(value)
         if (list.some(sheet => !contents.has(sheet) || sheet.ownerNode)) throw new DOMException('Invalid stylesheet', 'NotAllowedError')
         const keys = list.map(sheet => handles.get(sheet) ?? publish(sheet))
-        bridge.write(ids.get(this), 'adoptedStyle', keys.join(','))
+        bridge.write(ids.get(this), 'adoptedStyle', JSON.stringify(keys.join(',')))
         adopted.set(this, list)
       },
     })

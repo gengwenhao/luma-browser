@@ -169,11 +169,11 @@
     getClientRects() {
       let root = this.commonAncestorContainer
       if (root instanceof Text) root = root.parentElement
-      if (!(root instanceof Element) || !root.isConnected) return []
+      if (!(root instanceof Element) || !root.isConnected) return rangeRects()
       return rangeRects(root, ...this.#offsets(root))
     }
     getBoundingClientRect() {
-      const rects = this.getClientRects()
+      const rects = Array.from(this.getClientRects())
       if (!rects.length) return new DOMRect()
       const x = Math.min(...rects.map(r => r.left)), y = Math.min(...rects.map(r => r.top))
       return new DOMRect(x, y, Math.max(...rects.map(r => r.right)) - x, Math.max(...rects.map(r => r.bottom)) - y)

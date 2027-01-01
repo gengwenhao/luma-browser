@@ -1,8 +1,28 @@
 // This file is evaluated inside QuickJS. Node objects never become page globals.
-((bridge, createEvents, installNetwork, installGeometry, installDOM, installMutations, createComponents, installBody, installModules, installTraversal, ...extensions) => {
+((bridge, createEvents, installNetwork, installGeometry, installDOM, installMutations, createComponents, installBody, installModules, installTraversal, installAttributes, htmlElements, installFiles, installTiming, installFonts, installAnimations, keyframes, installDatabase, recordCodec, installMatrix, ...extensions) => {
   const { read, timer, history: historyChange, reload: reloadPage, report } = bridge
-  const { doc, start, geometry, ids } = installDOM(bridge, createEvents, installGeometry, installMutations, createComponents, installTraversal)
-  const settle = installNetwork(bridge, installBody)
+  // QuickJS can retain a WeakMap entry when its value refers back to the key
+  // (for example element -> classList -> element). Keep such state on its
+  // owner. Returning the owner from the base constructor also works for proxies.
+  class Owner { constructor(object) { return object } }
+  function privateSlot() {
+    return class extends Owner {
+      #value
+      static get(key) { return key !== null && key !== undefined && #value in key ? key.#value : undefined }
+      static has(key) { return this.get(key) !== undefined }
+      static set(key, value) {
+        if (!(#value in key)) new this(key)
+        key.#value = value
+      }
+      static delete(key) { if (#value in key) key.#value = undefined }
+    }
+  }
+  const shapes = installMatrix(bridge, privateSlot)
+  const { doc, start, geometry, ids, parsed, retained, events, fileList } = installDOM(bridge, createEvents, installGeometry, installMutations, createComponents, installTraversal, installAttributes, htmlElements, installFiles, privateSlot)
+  const clock = installTiming(bridge, privateSlot)
+  const { timing } = clock
+  clock.collect()
+  const { settle, bytes, xhr } = installNetwork(bridge, installBody, privateSlot, clock, events.abortStep)
   const imported = installModules(bridge)
   const callbacks = new Map()
   let nextTimer = 1
@@ -31,8 +51,28 @@
       },
     })
   }
+  const exceptionNames = ['', 'IndexSizeError', 'DOMStringSizeError', 'HierarchyRequestError', 'WrongDocumentError',
+    'InvalidCharacterError', 'NoDataAllowedError', 'NoModificationAllowedError', 'NotFoundError', 'NotSupportedError',
+    'InUseAttributeError', 'InvalidStateError', 'SyntaxError', 'InvalidModificationError', 'NamespaceError',
+    'InvalidAccessError', 'ValidationError', 'TypeMismatchError', 'SecurityError', 'NetworkError', 'AbortError',
+    'URLMismatchError', 'QuotaExceededError', 'TimeoutError', 'InvalidNodeTypeError', 'DataCloneError']
   globalThis.DOMException = class DOMException extends Error {
-    constructor(message = '', name = 'Error') { super(message); this.name = name }
+    #name
+    constructor(message = '', name = 'Error') { super(message); this.#name = String(name) }
+    get name() { return this.#name }
+    get code() { return Math.max(0, exceptionNames.indexOf(this.#name)) }
+  }
+  for (const prop of ['name', 'code']) Object.defineProperty(DOMException.prototype, prop, { enumerable: true })
+  const exceptionConstants = ['', 'INDEX_SIZE', 'DOMSTRING_SIZE', 'HIERARCHY_REQUEST', 'WRONG_DOCUMENT', 'INVALID_CHARACTER',
+    'NO_DATA_ALLOWED', 'NO_MODIFICATION_ALLOWED', 'NOT_FOUND', 'NOT_SUPPORTED', 'INUSE_ATTRIBUTE', 'INVALID_STATE',
+    'SYNTAX', 'INVALID_MODIFICATION', 'NAMESPACE', 'INVALID_ACCESS', 'VALIDATION', 'TYPE_MISMATCH', 'SECURITY', 'NETWORK',
+    'ABORT', 'URL_MISMATCH', 'QUOTA_EXCEEDED', 'TIMEOUT', 'INVALID_NODE_TYPE', 'DATA_CLONE']
+  for (const [code, name] of exceptionConstants.entries()) {
+    if (!code) continue
+    const key = name + '_ERR'
+    const descriptor = { value: code, enumerable: true }
+    Object.defineProperty(DOMException, key, descriptor)
+    Object.defineProperty(DOMException.prototype, key, descriptor)
   }
   globalThis.window = globalThis
   globalThis.document = doc
@@ -43,57 +83,6 @@
     console[level] = (...args) => bridge.log(level, args.slice(0, 16).map(format).join(' ').slice(0, 1024))
   }
   console.assert = (condition, ...args) => { if (!condition) console.error('Assertion failed', ...args) }
-  const timeOrigin = read(0, 'timeOrigin')
-  const entries = []
-  const timing = {
-    navigationStart: Math.floor(timeOrigin), responseStart: Math.floor(read(0, 'responseStart')),
-    responseEnd: Math.floor(read(0, 'responseEnd')), domLoading: Date.now(), domInteractive: 0,
-    domContentLoadedEventStart: 0, domContentLoadedEventEnd: 0, domComplete: 0, loadEventStart: 0, loadEventEnd: 0,
-  }
-  function entry(name, entryType, startTime, duration) {
-    const item = { name: String(name), entryType, startTime, duration }
-    if (entries.length === 256) entries.shift()
-    entries.push(item)
-    return item
-  }
-  function markTime(mark, fallback) {
-    if (mark == null) return fallback
-    if (typeof mark === 'number') return mark
-    if (Object.hasOwn(timing, mark) && timing[mark]) return timing[mark] - timing.navigationStart
-    const found = entries.findLast(e => e.entryType === 'mark' && e.name === mark)
-    if (!found) throw new Error('Unknown performance mark')
-    return found.startTime
-  }
-  function clear(type, name) {
-    for (let i = entries.length - 1; i >= 0; i--) {
-      const e = entries[i]
-      if (e.entryType === type && (name === undefined || e.name === name)) entries.splice(i, 1)
-    }
-  }
-  globalThis.performance = {
-    timing,
-    navigation: { type: 0, redirectCount: read(0, 'redirectCount') },
-    mark(name, options) { return entry(name, 'mark', options?.startTime ?? this.now(), 0) },
-    measure(name, start, end) {
-      const from = markTime(typeof start === 'object' ? start.start : start, 0)
-      return entry(name, 'measure', from, markTime(typeof start === 'object' ? start.end : end, this.now()) - from)
-    },
-    getEntries() { return entries.slice() },
-    getEntriesByName(name, type) { return entries.filter(e => e.name === name && (!type || e.entryType === type)) },
-    getEntriesByType(type) { return entries.filter(e => e.entryType === type) },
-    clearMarks(name) { clear('mark', name) },
-    clearMeasures(name) { clear('measure', name) },
-    get timeOrigin() { return timeOrigin },
-    now() { return read(0, 'now') },
-  }
-  const userAgent = read(0, 'userAgent')
-  const platform = userAgent.includes('Macintosh') ? 'MacIntel' : userAgent.includes('Windows') ? 'Win32' : 'Linux x86_64'
-  const language = read(0, 'language')
-  Object.defineProperty(globalThis, 'navigator', { value: {
-    get userAgent() { return userAgent }, platform, appName: 'Netscape', appVersion: userAgent.replace(/^Mozilla\//, ''),
-    language, languages: [language], vendor: '', maxTouchPoints: 0, onLine: true,
-  } })
-  for (const name of ['load', 'resize', 'scroll', 'error', 'message', 'popstate', 'hashchange', 'unload']) globalThis['on' + name] = null
   for (const object of [doc, globalThis]) {
     Object.defineProperty(object, 'location', { get: () => location, set: value => location.assign(value) })
   }
@@ -122,12 +111,16 @@
     replaceState(next, _title, url) { changeState(next, url, 1) },
   }
   function schedule(repeat, fn, delay = 0, ...args) {
-    if (typeof fn !== 'function') throw new TypeError('Expected a callback')
+    if (arguments.length < 2) throw new TypeError('Missing timer handler')
+    // Coerce at registration. String handlers run later as classic scripts
+    // in this page's QuickJS realm, with no access to the caller's locals.
+    const source = typeof fn === 'function' ? null : JSON.stringify(`${fn}`)
     const id = nextTimer++
-    const ms = Math.max(0, Number(delay) || 0)
+    const ms = Math.max(0, Number(delay) | 0)
     if (timer(id, ms)) callbacks.set(id, () => {
       if (!repeat || !timer(id, ms)) callbacks.delete(id)
-      fn.apply(globalThis, args)
+      if (source === null) Reflect.apply(fn, globalThis, args)
+      else bridge.timerScript(source)
     })
     return id
   }
@@ -148,40 +141,59 @@
   }
   globalThis.cancelIdleCallback = clearTimeout
 
-  // Polyfills may wrap Promise.prototype.then using queueMicrotask itself.
-  const enqueue = Promise.prototype.then.bind(Promise.resolve())
+  // A polyfill can wrap then or replace Promise.prototype.constructor.
+  // Keep this private job source on the intrinsic species so producing the
+  // throwaway result of then() cannot schedule another polyfill microtask.
+  const jobs = Promise.resolve()
+  Object.defineProperty(jobs, 'constructor', { value: undefined })
+  const enqueue = Promise.prototype.then.bind(jobs)
   globalThis.queueMicrotask = fn => {
     if (typeof fn !== 'function') throw new TypeError('Expected a callback')
     enqueue(() => { try { fn() } catch (error) { report(String(error)) } })
   }
 
-  for (const install of extensions) install(bridge, ids)
+  const font = installFonts(bridge)
+  for (const install of extensions) install(bridge, ids, privateSlot, shapes, fileList, xhr)
+  const database = installDatabase(bridge, events, privateSlot, recordCodec, bytes, shapes, fileList)
+  const animate = installAnimations(bridge, ids, keyframes, privateSlot)
 
   // next() is called from Node. Only external event dispatch yields between listeners.
   function* task(id, type, payload, bytes) {
     if (type === 'timer') {
       callbacks.get(id)?.()
-    } else if (type === 'fetch') settle(id, payload, bytes)
-    else if (type === 'module') imported(id, payload)
-    else if (type === 'animation') yield* geometry.frame(payload)
+    } else if (type === 'parsed') parsed(payload)
+    else if (type === 'database') return yield* database(id, JSON.parse(payload))
+    else if (type === 'font') font(id, payload)
+    else if (type === 'fetch') settle(id, payload, bytes)
+    else if (type === 'module') { clock.collect(); imported(id, payload) }
+    else if (type === 'paint') clock.paint(!!id)
+    else if (type === 'animation') yield* geometry.frame(payload, animate)
     else if (type === 'observers') yield* geometry.notify()
+    else if (type === 'intersections') yield* geometry.intersections()
     else {
       if (type === 'resize') geometry.mediaChanged()
       if (type === 'popstate') state = structuredClone(states[read(0, 'historyState')])
       if (type === 'DOMContentLoaded') timing.domInteractive = timing.domContentLoadedEventStart = Date.now()
       if (type === 'load' && id === -1) timing.domComplete = timing.loadEventStart = Date.now()
+      if (type === 'load' || type === 'error') {
+        if (!payload) clock.collect()
+        const { resource } = payload ? JSON.parse(payload) : {}
+        if (resource) { clock.resource(...resource); payload = undefined }
+      }
       const canceled = yield* start(id, type, payload)
+      if (type === 'resize' && id === -1) visualViewport.dispatchEvent(new Event('resize'))
       if (type === 'DOMContentLoaded') timing.domContentLoadedEventEnd = Date.now()
-      if (type === 'load' && id === -1) timing.loadEventEnd = Date.now()
+      if (type === 'load' && id === -1) clock.loaded()
       return canceled
     }
   }
 
-  return (id, type, payload, bytes) => {
+  function dispatch(id, type, payload, bytes) {
     const work = task(id, type, payload, bytes)
     return () => {
       const step = work.next()
       return step.done ? Number(!!step.value) : -1
     }
   }
+  return Object.assign(dispatch, { retained })
 })

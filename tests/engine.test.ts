@@ -122,6 +122,40 @@ test('a thrown script leaves prior DOM writes intact and reports the error', asy
   assert.equal(textOf(page.doc.getElementById('b')!), 'saved')
 })
 
+test('non-decimal literals support property access without modifying strings, patterns or comments', async t => {
+  const page = await openPage(`<script>
+    // 0b1.toString() is not executable here
+    const text = "0xAB.toString()"
+    const re = /0o77.toFixed/
+    document.title = [0xAB.toString(16), 0b110.toFixed(1), 0o71.toString(), 0x1_0.toString(),
+      text, re.source, \`0x1.toString() \${0xf.toFixed()}\`].join('|')
+  </script>`, 320)
+  t.after(page.close)
+  assert.deepEqual(page.errors, [])
+  assert.equal(page.doc.title, 'ab|6.0|57|16|0xAB.toString()|0o77.toFixed|0x1.toString() 15')
+})
+
+test('inserted classic scripts run synchronously in the global scope and restore currentScript', async t => {
+  const page = await openPage(`<script id="outer">
+    "use strict"
+    var state = ['start']
+    const script = document.createElement('script')
+    script.id = 'inner'
+    script.text = '"use strict"; state.push(document.currentScript.id); var state; var installed = 1; ' +
+      'Promise.resolve().then(() => state.push("promise"))'
+    document.head.append(script)
+    state.push(document.currentScript.id, window.installed)
+    script.remove()
+    document.head.append(script)
+    const div = document.createElement('div')
+    div.innerHTML = '<script>state.push("inert")<\\/script>'
+    document.body.append(div)
+  </script><script>document.title = state.join('/')</script>`, 320)
+  t.after(page.close)
+  assert.deepEqual(page.errors, [])
+  assert.equal(page.doc.title, 'start/inner/outer/1/promise')
+})
+
 test('interrupt an infinite script without hanging the host', { timeout: 3000 }, async t => {
   const page = await openPage('<p>ok</p><script>while (true) {}</script>', 300)
   t.after(() => page.close())

@@ -46,6 +46,11 @@ async function site(t: TestContext, script: string) {
       }).catch(() => res.writeHead(400).end('invalid'))
       return
     }
+    if (path === '/catalog' || path === '/huge-data') {
+      const length = (path === '/catalog' ? 2560 : 4096) * 1024
+      return res.writeHead(200, { 'Content-Type': 'application/example+json; charset=utf-8' })
+        .end(JSON.stringify({ text: 'x'.repeat(length) }))
+    }
     if (path === '/bundle' || path === '/oversize') {
       return res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' })
         .end('x'.repeat((path === '/bundle' ? 512 : 2048) * 1024 + 1))
@@ -74,6 +79,16 @@ function waitForUpdate(page: Page, done = () => true) {
     page.onUpdate = () => { if (done()) resolve() }
   })
 }
+
+test('document.domain exposes the hostname without the port and cannot change the origin', async t => {
+  const { page, origin } = await site(t, `
+    const host = document.domain
+    document.domain = host
+    document.title = [host, document.domain, location.origin].join('|')
+  `)
+  assert.equal(page.doc.title, '127.0.0.1|127.0.0.1|' + origin)
+  assert.deepEqual(page.errors, [])
+})
 
 test('Node fetch settles inside QuickJS and commits after the async listener resumes', { timeout: 4000 }, async t => {
   const { page, requests, phases, click } = await site(t, `
@@ -122,6 +137,73 @@ test('HTTP errors resolve, oversized bodies, disallowed redirects, foreign URLs 
   assert.deepEqual(page.errors, [])
 })
 
+test('a page can fetch route data while third-party resources are still queued', { timeout: 5000 }, async t => {
+  const base = 'https://app.example.com'
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let started = 0
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    if (url.origin === base) return url.pathname === '/'
+      ? new Response('<body></body>', { headers: { 'Content-Type': 'text/html' } })
+      : new Response('results')
+    started++
+    await gate
+    return new Response('icon', { headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
+  const page = await createEngine().openURL(base, 360, 400, new AbortController().signal)
+  t.after(() => { page.close(); release() })
+  const done = waitForUpdate(page, () => !!page.doc.title)
+  await page.evaluate(`
+    for (let i = 0; i < 70; i++) fetch('https://cdn.example.com/' + i)
+    fetch('/next').then(r => r.text()).then(text => document.title = text)
+  `)
+  await done
+  assert.equal(page.doc.title, 'results')
+  assert.equal(started, 4)
+})
+
+test('Fetch and XHR share CORS checks and expose only permitted headers', { timeout: 5000 }, async t => {
+  const base = 'https://app.example.com', api = 'https://api.example.com'
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.origin === base) return new Response('<body></body>', { headers: { 'Content-Type': 'text/html' } })
+    calls.push(url.pathname)
+    const headers = new Headers(init.headers)
+    assert.equal(headers.get('Origin'), base)
+    assert.equal(headers.has('Cookie'), false)
+    assert.equal(init.credentials, 'omit')
+    assert.equal(init.redirect, 'error')
+    return new Response('data', { headers: {
+      'Access-Control-Allow-Origin': url.pathname === '/public' ? '*' : base,
+      'Access-Control-Allow-Credentials': url.pathname === '/missing' ? 'false' : 'true',
+      'Access-Control-Expose-Headers': 'X-Page, Set-Cookie', 'X-Page': '2', 'X-Private': 'hidden', 'Set-Cookie': 'x=y',
+    } })
+  })
+  const page = await createEngine().openURL(base, 360, 400, new AbortController().signal)
+  t.after(page.close)
+  await page.evaluate(`
+    const api = '${api}', include = { credentials:'include' }
+    const rejected = (path, init) => fetch(api + path, init).then(() => 'unexpected', e => e.name)
+    const xhr = new XMLHttpRequest()
+    xhr.open('GET', api + '/xhr')
+    xhr.withCredentials = true
+    const loaded = new Promise(resolve => { xhr.onloadend = () => resolve(xhr.responseText) })
+    xhr.send()
+    Promise.all([loaded, fetch(api + '/public').then(r => [r.type, r.headers.get('x-page'),
+      r.headers.has('x-private'), r.headers.has('set-cookie')].join('/')),
+      rejected('/public', include), rejected('/missing', include),
+      rejected('/blocked', {mode:'same-origin'}), rejected('/blocked', {headers:{'X-Unsafe':'a'}}),
+      rejected('/blocked', {method:'POST', body:'data'})]).then(values => document.title = values.join('|'))
+  `)
+  await new Promise<void>(resolve => {
+    page.onUpdate = () => { if (page.doc.title || page.errors.length) resolve() }
+    page.onUpdate()
+  })
+  assert.deepEqual(page.errors, [])
+  assert.equal(page.doc.title, 'data|cors/2/false/false|TypeError|TypeError|TypeError|TypeError|TypeError')
+  assert.deepEqual(calls.sort(), ['/missing', '/public', '/public', '/xhr'])
+})
+
 test('same-origin routes can negotiate responses without overriding browser-controlled headers', { timeout: 4000 }, async t => {
   const { page, requests, click } = await site(t, `
     b.onclick = async () => {
@@ -160,6 +242,20 @@ test('scripts fetched as data have room for application chunks but still enforce
   assert.deepEqual(page.errors, [])
 })
 
+test('large JSON reaches the page decoder within individual and aggregate response budgets', { timeout: 5000 }, async t => {
+  const { page, click } = await site(t, `
+    b.onclick = async () => {
+      const size = path => fetch(path).then(r => r.json()).then(data => data.text.length, e => e.name)
+      document.title = [await size('/catalog'), await size('/huge-data'), await size('/catalog')].join('/')
+    }
+  `)
+  const done = waitForUpdate(page, () => !!page.doc.title)
+  click()
+  await done
+  assert.equal(page.doc.title, '2621440/TypeError/TypeError')
+  assert.deepEqual(page.errors, [])
+})
+
 test('abort and close prevent a late network task from entering a disposed VM', { timeout: 4000 }, async t => {
   const { page, click, phases } = await site(t, `
     b.onclick = () => {
@@ -175,6 +271,31 @@ test('abort and close prevent a late network task from entering a disposed VM', 
   await new Promise(resolve => setTimeout(resolve, 30))
   assert.equal(page.doc.title, 'AbortError')
   assert.equal(phases.at(-1), 'close')
+  assert.deepEqual(page.errors, [])
+})
+
+test('request bursts queue behind eight slots, and aborted or closed waiters never reach the server', { timeout: 5000 }, async t => {
+  const { page, requests } = await site(t, '')
+  const done = waitForUpdate(page, () => !!page.doc.title)
+  await page.evaluate(`
+    const cancelled = new AbortController()
+    const batch = Array.from({ length: 13 }, (_, i) =>
+      fetch('/data/' + i, i === 9 ? { signal: cancelled.signal } : {}).then(r => r.status, e => e.name))
+    cancelled.abort()
+    Promise.all(batch).then(values => document.title = values.join(','))
+  `)
+  await done
+  assert.equal(page.doc.title, Array.from({ length: 13 }, (_, i) => i === 9 ? 'AbortError' : 200).join(','))
+  assert.equal(requests.length, 13)
+  assert.ok(!requests.includes('GET /data/9'))
+  await page.evaluate(`
+    for (let i = 0; i < 8; i++) fetch('/slow')
+    fetch('/waiting')
+  `)
+  while (!t.signal.aborted && requests.filter(path => path === 'GET /slow').length < 8) await new Promise(resolve => setTimeout(resolve, 5))
+  page.close()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.ok(!requests.includes('GET /waiting'))
   assert.deepEqual(page.errors, [])
 })
 
@@ -342,5 +463,60 @@ test('FormData POST preserves duplicate fields, binary file slices and generated
   await done
   assert.equal(page.doc.title, '[["中文","two"],"sample.dat","application/octet-stream",[0,255,1]]|true|TypeError')
   assert.deepEqual(requests, ['GET /', 'POST /upload'])
+  assert.deepEqual(page.errors, [])
+})
+
+test('only aborting the source cancels a request, independent of event propagation', { timeout: 5000 }, async t => {
+  const { page, click } = await site(t, `
+    b.onclick = async () => {
+      const a = new AbortController()
+      const source = new Request('/echo', { signal:a.signal })
+      const copy = source.clone()
+      const response = fetch(copy)
+      a.signal.dispatchEvent(new Event('abort'))
+      const status = await response.then(r => r.status, e => 'unexpected')
+      a.signal.addEventListener('abort', e => e.stopImmediatePropagation())
+      const pending = fetch('/slow', { signal:copy.signal })
+      const reason = { message:'stop' }
+      a.abort(reason)
+      const cancelled = await pending.then(() => false, e => e === reason)
+      document.title = [status, source.signal !== a.signal, copy.signal !== source.signal,
+        cancelled, copy.signal.reason === reason].join('/')
+    }
+  `)
+  const done = waitForUpdate(page, () => !!page.doc.title)
+  click()
+  await done
+  assert.equal(page.doc.title, '200/true/true/true/true')
+  assert.deepEqual(page.errors, [])
+})
+
+test('only host activation replenishes a bounded same-origin response budget', { timeout: 8000 }, async t => {
+  const { page, click, requests } = await site(t, `
+    const load = () => fetch('/catalog').then(() => 'Y', () => 'N')
+    let start = true
+    b.onclick = async () => {
+      if (start) {
+        start = false
+        for (let i = 0; i < 4; i++) document.title += await load()
+      } else document.title += await load()
+    }
+    b.onkeydown = () => b.click()
+  `)
+  const id = page.doc.querySelector('button')!.nodeId
+  const step = async (action: () => unknown, expected: string) => {
+    const done = waitForUpdate(page, () => page.doc.title.length >= expected.length)
+    await action()
+    await done
+    assert.equal(page.doc.title, expected)
+  }
+  await step(click, 'YYYN')
+  await step(() => page.evaluate('b.click()'), 'YYYNN')
+  await step(() => page.evaluate("b.dispatchEvent(new KeyboardEvent('keydown', { key:'Enter' }))"), 'YYYNNN')
+  await step(() => page.key(id, 'keydown', 'Enter', { repeat:true }), 'YYYNNNN')
+  assert.equal(requests.filter(r => r.endsWith('/catalog')).length, 4)
+  await step(() => page.key(id, 'keydown', 'Enter'), 'YYYNNNNY')
+  await step(() => page.evaluate('b.click()'), 'YYYNNNNYN')
+  await step(click, 'YYYNNNNYNY')
   assert.deepEqual(page.errors, [])
 })

@@ -19,6 +19,66 @@ test('desktop identity includes the platform and the version of Luma', () => {
   assert.equal(userAgents.desktop, desktopUserAgent(process.platform))
 })
 
+test('script MIME essences agree for HTML, dynamic elements and HTTP, without executing data blocks', async t => {
+  const server = createServer((req, res) => {
+    if (req.url === '/legacy') return res.writeHead(200, { 'Content-Type': 'APPLICATION/X-JAVASCRIPT; charset=UTF-8' })
+      .end("document.title+='http'")
+    if (req.url === '/data') return res.writeHead(200, { 'Content-Type': 'application/json' })
+      .end("document.title+='data'")
+    res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><body>
+      <script type="text/javascript1.5">document.title='inline/'</script>
+      <script type="application/ecmascript" src="/legacy"></script>
+      <script type="text/javascript; charset=utf-8">document.title+='parameters'</script>
+      <script src="/data"></script>
+      <script>
+        const script=document.createElement('script')
+        script.type='text/x-javascript'
+        script.text="document.title+='/dynamic'"
+        document.body.append(script)
+      </script>`)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.close(); server.closeAllConnections() })
+  const address = server.address()
+  assert.ok(address && typeof address === 'object')
+  const page = await openURL('http://127.0.0.1:' + address.port, 600, 480, new AbortController().signal)
+  t.after(page.close)
+  assert.equal(page.doc.title, 'inline/http/dynamic')
+})
+
+test('network scripts see parser progress before deferred scripts and readiness events', async t => {
+  const server = createServer((req, res) => {
+    if (req.url === '/late.js') return res.writeHead(200, { 'Content-Type': 'text/javascript' })
+      .end("steps.push('defer:' + document.readyState + ':' + later.textContent)")
+    res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><head>
+      <script defer src="/late.js"></script>
+      <script>
+        const steps = [document.body === null, typeof later]
+        document.onreadystatechange = () => steps.push(document.readyState)
+        document.addEventListener('DOMContentLoaded', () => steps.push('dom'))
+        window.onload = () => { document.title = steps.join('/') }
+      </script></head>
+      <body><main><script>
+        const parent = document.currentScript.parentElement
+        const children = parent.children
+        steps.push(children.length)
+        Promise.resolve().then(() => steps.push(document.getElementById('later') === null))
+        parent.appendChild(document.createElement('b'))
+      </script><p id="later">OK</p></main>
+      <script>steps.push(children.length, parent.lastElementChild === later)</script></body>`)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.close(); server.closeAllConnections() })
+  const addr = server.address()
+  assert.ok(addr && typeof addr === 'object')
+  const page = await openURL('http://127.0.0.1:' + addr.port, 480, 320, new AbortController().signal)
+  t.after(page.close)
+  assert.deepEqual(page.errors, [])
+  assert.equal(page.doc.title, 'true/undefined/1/true/3/true/interactive/defer:interactive:OK/dom/complete')
+})
+
 test('one identity per window covers redirects, resources, scripts and a search submission', async t => {
   const requests: [string, string | undefined][] = []
   const server = createServer((req, res) => {
@@ -178,6 +238,46 @@ test('script or HTTP downgrades wait for a click and never grant a persistent ex
   assert.equal(app.page.doc.title, '连接未加密')
   await click('back')
   assert.equal(requests.filter(address => address === 'http://unit.invalid/redirect').length, 0)
+})
+
+test('lazy images compete by viewport distance, share a decode and resume when made eager', { timeout: 5000 }, async t => {
+  const tile = await openPage('<div style="height:20px;background:red"></div>', 32)
+  const png = rasterize(tile.frame, 32).toBuffer('image/png')
+  tile.close()
+  const requests: string[] = []
+  const server = createServer((req, res) => {
+    if (req.url === '/') return res.writeHead(200, { 'Content-Type': 'text/html' }).end(`
+      <style>body{margin:0}img{display:block;width:32px;height:20px}
+      #below{position:absolute;top:4000px} #strip{width:150px;overflow:auto} #side{margin-left:2300px}</style>
+      <div id="below">${Array.from({ length: 60 }, (_, i) => '<img loading=lazy src="/far' + i + '">').join('')}</div>
+      <img loading="Lazy" src="/near" onload="document.title += 'n'"><img loading="lazy" src="/near" onload="document.title += 'n'">
+      <div id="strip"><img id="side" loading="lazy" src="/side" onload="document.title += 's'"></div>
+      <img style="display:none" id="hiddenImage" loading="lazy" src="/hidden" onload="document.title += 'h'">`)
+    requests.push(req.url!)
+    res.writeHead(200, { 'Content-Type': 'image/png' }).end(png)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const socket = server.address()
+  assert.ok(socket && typeof socket !== 'string')
+  t.after(() => { server.close(); server.closeAllConnections() })
+  const page = await openURL('http://127.0.0.1:' + socket.port + '/', 320, 240, new AbortController().signal)
+  t.after(page.close)
+  const loaded = (title: string) => new Promise<void>(resolve => {
+    page.onUpdate = () => { if (page.doc.title === title) resolve() }
+    if (page.doc.title === title) resolve()
+  })
+  await loaded('nn')
+  assert.deepEqual(requests, ['/near'])
+  assert.equal(page.frame.boxes.filter(b => b.image).length, 2)
+  await page.evaluate('[side.loading,side.complete,hiddenImage.complete].join()')
+  assert.equal(page.messages.at(-1)?.message, 'lazy,false,false')
+  await page.evaluate('strip.scrollLeft = 2200')
+  await loaded('nns')
+  await page.evaluate('strip.scrollLeft = 0; strip.scrollLeft = 2200; hiddenImage.loading = "eager"')
+  await loaded('nnsh')
+  assert.deepEqual(requests, ['/near', '/side', '/hidden'])
+  assert.deepEqual(page.errors, [])
 })
 
 test('image loading checks the type, size and origin and displays a WebP poster', async t => {

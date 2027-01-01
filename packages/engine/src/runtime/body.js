@@ -124,7 +124,9 @@
       if (form === undefined) return
       if (!(form instanceof HTMLFormElement)) throw new TypeError('Expected a form')
       if (submitter && (submitter.form !== form || (submitter.type || 'submit') !== 'submit')) throw new TypeError('Invalid submitter')
-      for (const field of form.elements) {
+      const controls = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'elements').get.call(form)
+      for (const field of controls) {
+        if (!['input', 'textarea', 'button', 'select'].includes(field.localName)) continue
         const type = field.type || 'submit'
         if (field.disabled || !field.name || /^(button|reset|image)$/.test(type) ||
           type === 'submit' && field !== submitter || /^(checkbox|radio)$/.test(type) && !field.checked) continue
@@ -132,12 +134,15 @@
           for (const option of field.selectedOptions) {
             if (!option.disabled && !option.closest('optgroup[disabled]')) this.append(field.name, option.value)
           }
-        } else if (type === 'file') this.append(field.name, new File([], '', { type: 'application/octet-stream' }))
+        } else if (type === 'file') {
+          if (!field.files.length) this.append(field.name, new File([], '', { type: 'application/octet-stream' }))
+          else for (const file of field.files) this.append(field.name, file)
+        }
         else this.append(field.name, field.value)
       }
       const event = new Event('formdata', { bubbles: true })
       event.formData = this
-      form.dispatchEvent(event)
+      EventTarget.prototype.dispatchEvent.call(form, event)
     }
     append(name, value, filename) { this.#list.push(entry(name, value, filename)) }
     delete(name) { this.#list = this.#list.filter(([key]) => key !== String(name)) }
@@ -238,13 +243,14 @@
     async blob() { return new Blob([await this.bytes()], { type: this.headers.get('content-type') ?? '' }) }
     async formData() {
       const type = this.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-      const text = await this.text()
+      const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await this.bytes())
       if (type !== 'application/x-www-form-urlencoded') throw new TypeError('Expected URL-encoded data')
       const form = new FormData()
-      for (const [key, value] of new URLSearchParams(text)) form.append(key, value)
+      // The form parser treats a leading '?' as data, unlike the URL query constructor.
+      for (const [key, value] of new URLSearchParams('&' + text)) form.append(key, value)
       return form
     }
   }
   Object.assign(globalThis, { Blob, File, FileReader, FormData })
-  return { Body, copy, take, urls }
+  return { Body, copy, take, urls, bytes }
 })

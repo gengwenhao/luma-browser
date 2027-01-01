@@ -82,7 +82,7 @@ export type Element = {
   checked?: boolean
   selected?: boolean
   noSelection?: boolean
-  picture?: { src: string; complete: boolean; pending?: boolean; empty?: boolean; width: number; height: number; density?: number }
+  picture?: { src: string; complete: boolean; pending?: boolean; empty?: boolean; width: number; height: number; density: number }
 }
 
 export function lazyImage(node: Element) {

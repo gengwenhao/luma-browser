@@ -217,9 +217,15 @@ importers:
       '@napi-rs/canvas':
         specifier: 1.2.1
         version: 1.2.1
+      acorn:
+        specifier: 8.19.2
+        version: 8.19.2
       es-module-lexer:
         specifier: 2.3.2
         version: 2.3.2
+      fake-indexeddb:
+        specifier: 6.2.9
+        version: 6.2.9
       image-size:
         specifier: 2.4.0
         version: 2.4.0
@@ -656,6 +662,11 @@ packages:
   '@vue/shared@3.5.48':
     resolution: {integrity: sha512-ikUHOOKXU+tw2kbPWqEh++rIOXac/ruO7RCEn+iQV0QrtwZUTdBrfmx+i54QyNXLMx5FKxtXcX8jJolwA1WVgw==}
 
+  acorn@8.19.2:
+    resolution: {integrity: sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA==}
+    engines: {node: '>=0.4.0'}
+    hasBin: true
+
   bcp-47-match@2.0.3:
     resolution: {integrity: sha512-JtTezzbAibu8G0R9op9zb3vcWZd9JF6M0xOYGPn0fNCd7wOpRB1mU2mH9T8gaBGbAAyIIVgB2G7xG0GP98zMAQ==}
 
@@ -694,6 +705,10 @@ packages:
 
   estree-walker@2.0.2:
     resolution: {integrity: sha512-Rfkk/Mp/DL7JVje3u18FxFujQlTNR2q6QfMSMB7AvCBx91NGj/ba3kCfza0f6dVDbw7YlRf/nDrn7pQrCCyQ/w==}
+
+  fake-indexeddb@6.2.9:
+    resolution: {integrity: sha512-riYRHgdGy2MzV5yqahreP5RmPUFNSQqQvJo1NfJri+p3OjBE9x1wF4xx1Ibvr47AZEjHOsBUVSLl5ihaGkmEWg==}
+    engines: {node: '>=18'}
 
   html-encoding-sniffer@7.0.0:
     resolution: {integrity: sha512-UikN5yr7xsCDAq87Or5or0PAlD3HJJOKVzM05az588WnpDJ4Ux7a2A53Qi6gofGg2/EtvF/H4hCi/TXfCW4Y6w==}
@@ -1167,6 +1182,8 @@ snapshots:
 
   '@vue/shared@3.5.48': {}
 
+  acorn@8.19.2: {}
+
   bcp-47-match@2.0.3: {}
 
   bcp-47@2.1.2:
@@ -1224,6 +1241,8 @@ snapshots:
       '@esbuild/win32-x64': 0.27.7
 
   estree-walker@2.0.2: {}
+
+  fake-indexeddb@6.2.9: {}
 
   html-encoding-sniffer@7.0.0:
     dependencies:

@@ -1,5 +1,5 @@
 // Asynchronous XHR uses the same page request queue, cancellation and origin rules as fetch.
-(() => {
+((_bridge, _ids, _privateSlot, _shapes, _files, xhr) => {
   class XMLHttpRequest extends EventTarget {
     #controller
     #method
@@ -72,7 +72,7 @@
       this.#sent = true
       if (this.timeout > 0) this.#timeout = setTimeout(() => this.#stop('timeout'), this.timeout)
       this.dispatchEvent(new Event('loadstart'))
-      fetch(this.#url, {
+      xhr(this.#url, {
         signal: controller.signal, method: this.#method, headers: this.#headers,
         body: this.#method === 'POST' ? body : null,
         credentials: this.withCredentials ? 'include' : 'omit',

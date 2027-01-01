@@ -78,6 +78,19 @@ test('a different runtime updates a real DOM and layout without affecting anothe
   assert.deepEqual(events.slice(1), ['DOMContentLoaded', 'load', 'click', 'disposed'])
 })
 
+test('a renderer without deferred decoding receives lazy images in the initial batch', async t => {
+  const loader = fixture('', 'https://images.invalid/', new AbortController().signal)
+  const requested: string[] = []
+  loader.pictures = async sources => { requested.push(...sources); return new Map() }
+  loader.artwork = async () => assert.fail('No deferred image support')
+  const engine = createEngine({
+    async createRenderer() { return () => ({ drawings: [], targets: [], boxes: [], height: 10 }) },
+  })
+  const page = await engine.openPage('<img loading="lazy" src="one.png">', 320, { loader })
+  t.after(page.close)
+  assert.deepEqual(requested, ['one.png'])
+})
+
 test('a replacement layout drives Skia, hit testing, QuickJS and resize with the same boxes', async t => {
   const engine = createEngine({
     async createRenderer(doc) {
@@ -175,6 +188,109 @@ test('web storage distinguishes profiles, origins and tabs and enforces its per-
   assert.equal(await read('', {}, 'https://test.invalid/', createEngine()), '||')
   assert.equal(await read(`try { localStorage.setItem('key', 'x'.repeat(262144)) }
     catch (error) { if (error.name !== 'QuotaExceededError') throw error }`), 'shared|tab|key')
+})
+
+test('IndexedDB commits after Promise jobs, rolls back failed writes and isolates profiles and origins', { timeout: 5000 }, async t => {
+  let finish: (value: string) => void
+  const profile = () => createEngine({ onConsole(_level, text) { finish(text) } })
+  const engine = profile()
+  async function visit(script: string, origin = 'https://shop.invalid/', instance = engine) {
+    const result = new Promise<string>(resolve => { finish = resolve })
+    const loader = fixture('', origin, new AbortController().signal)
+    const page = await instance.openPage('<script>' + script + '</script>', 400, { loader })
+    t.after(page.close)
+    assert.deepEqual(page.errors, [])
+    const value = await result
+    assert.deepEqual(page.errors, [])
+    return value
+  }
+  assert.equal(await visit(`
+    const open = indexedDB.open('catalog', 1)
+    open.onupgradeneeded = () => {
+      const store = open.result.createObjectStore('products', {keyPath:'id',autoIncrement:true})
+      store.createIndex('name','name',{unique:true})
+    }
+    open.onsuccess = () => {
+      const tx = open.result.transaction('products','readwrite'), store = tx.objectStore('products')
+      const bytes = new Uint8Array([7,8,9]), meta = {updated:new Date(123), bytes, alias:bytes.subarray(1)}
+      meta.self = meta
+      const item = {name:'apple', meta, file:new File(['abc'],'info.txt'), ['__proto__']:'own', ['\\0']:'value'}
+      const request = store.add(item)
+      bytes[1] = 0
+      request.onsuccess = () => Promise.resolve().then(() => store.add({name:'pear'}))
+      tx.oncomplete = () => console.log(request.result + ':' + tx.mode)
+    }
+  `), '1:readwrite')
+  assert.equal(await visit(`
+    const open = indexedDB.open('catalog')
+    open.onsuccess = () => {
+      const tx = open.result.transaction('products','readwrite'), store = tx.objectStore('products')
+      const collisions = []
+      store.put({id:1,name:'banana'})
+      const duplicate = store.add({name:'pear'})
+      tx.onerror = e => collisions.push(e.target === duplicate, e.target.error.name)
+      tx.onabort = () => console.log(collisions.join())
+    }
+  `), 'true,ConstraintError')
+  assert.equal(await visit(`
+    const open = indexedDB.open('catalog')
+    open.onsuccess = () => {
+      const store = open.result.transaction('products').objectStore('products')
+      const cursor = store.index('name').openCursor(IDBKeyRange.bound('apple','pear'))
+      const seen = []
+      cursor.onsuccess = () => {
+        const current = cursor.result
+        if (!current) return console.log(seen.join())
+        const v = current.value
+        seen.push(v.name)
+        if (v.meta) seen.push(v.meta.self===v.meta, v.meta.updated.getTime(), v.meta.alias.buffer===v.meta.bytes.buffer,
+          v.meta.alias[0], v.file.size, v.file.name, v.__proto__, v['\\0'])
+        current.continue()
+      }
+    }
+  `, 'https://shop.invalid/other'), 'apple,true,123,true,8,3,info.txt,own,value,pear')
+  const list = 'indexedDB.databases().then(items => console.log(String(items.length)))'
+  assert.equal(await visit(list, 'https://shop.invalid:444/'), '0')
+  assert.equal(await visit(list, undefined, profile()), '0')
+  assert.equal(await visit(list), '1')
+})
+
+test('an IndexedDB upgrade blocked by another page resumes on close and commits before a later timer can abort', { timeout: 5000 }, async t => {
+  let notify: (value: string) => void
+  const next = () => new Promise<string>(resolve => { notify = resolve })
+  const engine = createEngine({ onConsole(_, message) { notify(message) } })
+  function visit(script: string) {
+    const loader = fixture('', 'https://shop.invalid/', new AbortController().signal)
+    return engine.openPage('<script>' + script + '</script>', 400, { loader })
+  }
+  const opened = next()
+  const first = await visit('const db = indexedDB.open("db", 1); db.onsuccess = () => console.log("opened")')
+  t.after(first.close)
+  assert.equal(await opened, 'opened')
+  const blocked = next()
+  const second = await visit(`
+    const db = indexedDB.open('db', 2)
+    db.onblocked = () => console.log('blocked')
+    db.onupgradeneeded = () => db.result.createObjectStore('items')
+    db.onsuccess = () => {
+      const tx = db.result.transaction('items', 'readwrite')
+      const result = new Promise(resolve => {
+        tx.oncomplete = () => resolve('complete')
+        tx.onabort = () => resolve('aborted')
+      })
+      tx.objectStore('items').put(1, 'a').onsuccess = () => setTimeout(async () => {
+        let error = ''
+        try { tx.abort() } catch (e) { error = e.name }
+        console.log(error + '/' + await result)
+      })
+    }
+  `)
+  t.after(second.close)
+  assert.equal(await blocked, 'blocked')
+  const finished = next()
+  first.close()
+  assert.equal(await finished, 'InvalidStateError/complete')
+  assert.deepEqual(second.errors, [])
 })
 
 test('module graphs support cycles, imports on demand, sharing, inline URLs and origin checks', { timeout: 5000 }, async t => {

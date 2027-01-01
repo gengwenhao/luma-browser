@@ -35,6 +35,7 @@ export interface Page {
   readonly errors: readonly string[]
   readonly address: string | undefined
   readonly frame: Frame
+  readonly scrollY?: number
   readonly frameCount: number
   whenPainted(): Promise<void>
   onUpdate?: () => void
@@ -48,6 +49,7 @@ export interface Page {
   takeNavigation(): Navigation | undefined
   setFragment(hash: string): void
   setScroll?(y: number): void
+  wheel?(x: number, y: number, dx: number, dy: number): boolean
   resize(width: number, height?: number): void
   searchURL?(id: number): URL | undefined
   input(id: number, value: string, inputType?: string, data?: string | null): void

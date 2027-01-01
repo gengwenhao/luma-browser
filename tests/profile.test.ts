@@ -13,6 +13,30 @@ import { Profile } from '../apps/desktop/src/profile.ts'
 import { desktopProxy } from '../apps/desktop/src/proxy.ts'
 import { barHeight } from '../apps/desktop/src/toolbar.ts'
 
+test('desktop loads public scripts only with a CORS grant and without any profile cookies', async t => {
+  const base = 'https://app.example.com', cdn = 'https://cdn.example.com'
+  const seen: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.origin === base) return new Response(`
+      <script src="${cdn}/app"></script><script src="${cdn}/denied"></script>
+      <script src="${cdn}/private" crossorigin="use-credentials"></script>
+      <script src="${cdn}/integrity" integrity="sha256-x"></script>
+      <script src="https://127.0.0.1/private"></script>`, { headers: {
+      'Content-Type': 'text/html', 'Set-Cookie': 'shared=test; Domain=example.com; Secure',
+    } })
+    const headers = new Headers(init.headers)
+    seen.push([url.href, headers.get('Origin'), headers.has('Cookie'), init.credentials, init.redirect].join('|'))
+    return new Response('document.title += "' + url.pathname + '"', { headers: {
+      'Content-Type': 'text/javascript', 'Access-Control-Allow-Origin': url.pathname === '/app' ? base : 'null',
+    } })
+  })
+  const engine = createEngine({ loadDocument: new Profile().loadDocument })
+  const page = await engine.openURL(base, 320, 240, new AbortController().signal)
+  t.after(page.close)
+  assert.equal(page.doc.title, '/app')
+  assert.deepEqual(seen.sort(), ['/app', '/denied'].map(path => [cdn + path, base, false, 'omit', 'error'].join('|')))
+})
+
 function temporary(t: TestContext) {
   const path = mkdtempSync(join(tmpdir(), 'luma-test-'))
   t.after(() => rmSync(path, { recursive: true, force: true }))

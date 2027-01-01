@@ -60,9 +60,9 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 
 ### 内核与第三方库的分工
 
-- **文档与样式。** 用 [parse5](https://parse5.js.org/) 读 HTML，转换成内核节点。用 [PostCSS](https://postcss.org/api/) 读 CSS 规则，自己处理选择器匹配、优先级、继承和默认值。支持标签、类名、ID、复合选择器、子元素和后代关系。为减少逐节点扫描，按最右侧选择器中的 ID、类名或标签建立索引。匹配结果按优先级和源码顺序合并，文档变更时清空缓存。
+- **文档与样式。** [parse5](https://parse5.js.org/) 解析 HTML，[PostCSS](https://postcss.org/api/) 读取样式表，遇到语法错误时尝试恢复后续规则。Luma 在独立的 [jsdom 片段](../packages/engine/src/dom/jsdom.ts)中解析行内声明和校验部分属性值。网页脚本只能操作 QuickJS 内的接口对象。
 - **布局与绘制。** [Taffy](https://github.com/DioxusLabs/taffy) 负责块级、Flexbox 和 Grid 的盒子尺寸和位置。[taffy-layout](https://github.com/ByteLandTechnology/taffy-layout) 提供 WebAssembly 绑定。Luma 测量文字、计算换行、生成绘制指令与命中区域，再交给 Skia 绘制。
-- **脚本与宿主。** [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) 在 WebAssembly 中运行 QuickJS。Node 的 V8 运行宿主代码。QuickJS 执行网页脚本并保存待执行的 Promise 任务。Luma 决定何时让 QuickJS 消化这些任务。
+- **脚本与宿主。** [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) 在 WebAssembly 中运行 QuickJS。Node 的 V8 运行宿主代码。QuickJS 执行网页脚本并保存待执行的 Promise 任务。Luma 决定何时让 QuickJS 消化这些任务。`document.all` 的特殊布尔值和 `typeof` 结果依赖 QuickJS 的 `JS_SetIsHTMLDDA`。升级当前的 0.32.0 绑定时，需按[源码中的构建说明](../packages/engine/src/runtime/html-all.c)同步生成 `html-all.wasm`，并核对[运行时版本](../packages/engine/src/runtime/quickjs.ts)。
 - **资源。** [网络模块](../packages/engine/src/network/fetch.ts) 使用 [Node.js fetch](https://nodejs.org/api/globals.html#fetch) 请求主文档和资源。脚本的 [fetch 接口](../packages/engine/src/runtime/network.js) 也通过这层发请求。网络结果作为新任务回到页面，由 QuickJS 处理 Promise 的后续回调。
 
 ### 只换文档或排版
@@ -89,19 +89,22 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 ### 从网址到第一帧
 
 1. [主文档请求](../packages/engine/src/network/fetch.ts) 处理 HTTP 跳转和字符集，使用最终网址解析相对路径。[浏览器标识](../packages/engine/src/network/identity.ts) 由窗口启动参数选择。主文档、重定向和子资源请求使用同一个 User-Agent，页面将同一字符串传给 QuickJS 的 `navigator.userAgent`。
-2. [资源收集](../packages/engine/src/page/resources.ts) 从文档树查找样式、脚本、图片和视频封面。请求并发发出，样式表按原顺序参与级联。同源 `defer` 脚本和模块在普通脚本之后执行。Luma 预取静态依赖，遇到 `import()` 时按需加载，再交给 [QuickJS](../packages/engine/src/runtime/quickjs.ts) 链接和执行。暂未实现 HTML 流式解析和 `async` 的执行时机。
-3. [页面调度](../packages/engine/src/page/page.ts) 在脚本执行后处理 Promise 任务，派发 `DOMContentLoaded` 和 `load`，再按当前文档生成第一帧。网络页面与内置文章各有默认样式，作者样式具有更高优先级。
+2. [资源收集](../packages/engine/src/page/resources.ts) 从文档树查找样式、脚本、图片和视频封面。请求可以并发完成，样式表按文档顺序参与级联。静态模块依赖可预取，`import()` 触发按需加载。[QuickJS](../packages/engine/src/runtime/quickjs.ts) 负责链接和执行模块。
+3. 在默认的网络文档中，阻塞脚本执行时只能看到已解析位置之前的节点。[文档实现](../packages/engine/src/dom/document.ts) 随脚本执行逐段恢复后面的节点。`openPage` 代码片段直接使用组装好的文档。两种方式都没有实现流式解析或完整的 `async` 时序。
+4. [页面调度](../packages/engine/src/page/page.ts) 在每个脚本执行后处理 Promise 任务。普通脚本结束后，文档进入 `interactive`，运行延迟脚本与模块，再派发 `DOMContentLoaded`。进入 `complete` 后派发 `load`，提交首帧。
 
 ### 样式与布局的边界
 
 [响应式布局测试](../tests/layout.test.ts) 中，窗口宽 1000 px 时，内容区为窗口宽度的 80%。按 40% 和 60% 分栏，得到 320 px 和 480 px 两列。缩到 600 px 时，媒体查询将内容区改为窗口宽度的 90%，两列合并成宽 540 px 的单栏。
 
-1. [样式计算](../packages/engine/src/render/style.ts) 解析样式表，匹配选择器，处理变量继承、媒体查询和视口单位。窗口缩放时复用规则与匹配结果，文档改变后重新匹配。
+1. [样式计算](../packages/engine/src/render/style.ts) 按选择器最右侧的 ID、类名或标签筛选规则，处理优先级、变量继承、媒体查询和视口单位。逻辑属性按书写模式和方向映射到物理边。Shadow DOM 中还会检查插槽和 `::part()` 暴露的部件。
 2. [样式转换](../packages/engine/src/render/taffy.ts) 将支持的属性映射成 Taffy 的节点参数。百分比留给布局阶段根据容器宽度计算。
 3. [布局](../packages/engine/src/render/layout.ts) 为可见元素建立布局树。Taffy 询问文字在给定宽度下所需的空间，[行内排版](../packages/engine/src/render/inline.ts) 根据字体、字距和换行点返回宽高。文字分行后，父容器的实际高度才确定。
-4. 将每个节点相对父元素的坐标换算成页面坐标。绘制和命中测试共享裁切区域。绘制指令生成后释放本次布局使用的 WebAssembly 对象。
+4. Luma 将局部坐标换算成页面坐标，按[层叠顺序](../packages/engine/src/render/stacking.ts)绘制。二维变换、祖先裁切和滚动偏移同时影响画面与命中测试。[几何读数](../packages/engine/src/page/layout.ts)区分变换后的可见位置和变换前的布局尺寸。
 
-完整 CSS 级联、行内格式化、表格布局和复杂背景仍有缺口。排查页面差异时，先比较[请求头](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/User-Agent)与响应 HTML，再检查计算样式、节点坐标和最终像素。不同客户端可能收到不同的文档。
+行内布局按字体基线对齐文字和图标。`line-height` 决定行间距，行内链接的点击区域按字体边界、内边距和边框计算。竖排时按可用高度分列，常见汉字直立，拉丁单词整体旋转。`unicode-bidi` 的覆盖方向只影响显示顺序，DOM 文本保留逻辑顺序。
+
+双向文本、竖排标点、表格、复杂背景和 CSS 级联仍有缺口。排查页面差异时，先比较[请求头](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/User-Agent)与响应 HTML，再检查计算样式、节点坐标和最终像素。不同客户端可能收到不同的文档。
 
 ### 一次点击如何变成新画面
 
@@ -114,11 +117,13 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 3. **脚本调用。** 另一个按钮的回调调用 `button.click()`。此时外层函数仍在 QuickJS 调用栈上，内部派发连续执行 A 和 B。等外层回调返回，宿主才执行检查，顺序变成 A、B、M。两条路径由[调度测试](../tests/scheduling.test.ts) 对照验证。
 4. **测量和提交。** 点击「展开摘要」后，脚本先改类名，再读 `getBoundingClientRect()`。[几何接口](../packages/engine/src/runtime/geometry.js) 通过宿主读取[最新布局](../packages/engine/src/page/layout.ts)。这时脚本已能读到新高度，窗口仍保留上一帧。回调和微任务结束后，`commit()` 才同时更新像素和命中区域。排版期间文档或视口再次变化时，丢弃过期结果。
 
-[宿主任务](../packages/engine/src/page/tasks.ts) 负责计时、动画批次和网络完成通知。动画用约 16 ms 的计时器模拟帧时钟，同一批共享时间戳。节点尺寸变化由基础 `ResizeObserver` 在提交前报告。这里覆盖了 [HTML 事件循环](https://html.spec.whatwg.org/multipage/webappapis.html#event-loops) 的部分行为。
+[宿主任务](../packages/engine/src/page/tasks.ts) 负责计时、动画批次和网络完成通知。约 16 ms 的计时器模拟帧时钟，同一批回调与[脚本动画](../packages/engine/src/runtime/animations.js)共享时间戳。提交前按节点深度递送 `ResizeObserver`，未能在本帧递送的变化留到下一帧。[性能计时](../packages/engine/src/runtime/timing.js)记录首帧提交时间，窗口实际显示还需要 Skia 和 SDL。
 
 [事件顺序测试](../tests/engine.test.ts) 中，点击按钮先注册零延时定时器，再注册 Promise 回调。第一次 [`dispatch()`](../packages/engine/src/page/page.ts) 调用 QuickJS 执行点击处理函数。[运行时](../packages/engine/src/runtime/quickjs.ts) 在返回前调用 `executePendingJobs()`，所以 `commit()` 读到的是 `click promise`。定时器随后从 Node.js 再次进入 `dispatch()`，按钮变为 `click promise timer`。这两次布局可能共用一次窗口刷新。
 
-同一次脚本求值或事件派发的所有回调共用 150 ms 和 1024 个 Promise 任务的预算。`setTimeout` 和 `setInterval` 由宿主计时，每次回调都进入单独的任务。文档关闭时清除未完成的计时器。
+[脚本预算](../packages/engine/src/runtime/quickjs.ts)按脚本量计算。普通回调上限为 250 到 1000 ms，`DOMContentLoaded` 和观察器批次最多 2000 ms。编译、同步布局另计时间。每次执行最多处理 1024 到 8192 个 Promise 任务。页面关闭会取消定时器。
+
+页面用 `WeakMap` 缓存节点时，缓存值可能又指向节点本身。[弱引用适配](../packages/engine/src/runtime/weak-map.js)把这类值保存在键的私有存储中，避免缓存长期留住已被替换的列表。
 
 `--trace` 只记录页面调用了哪种控制台方法，不输出网页提供的文本。调试受控样例时可以用 `createEngine({ onConsole(level, message) { /* 处理消息 */ } })` 接收简化的消息。每页最多传递 256 条，每条最多 1024 个字符。
 
@@ -134,21 +139,29 @@ Luma 使用 Node.js 和 TypeScript，面向 macOS 和 Windows。SDL 提供窗口
 | --- | --- |
 | 容器变宽，子元素宽度为 `50%` | 复用布局树，由 Taffy 按新宽度计算尺寸 |
 | 媒体查询改变匹配结果，或样式计算用到了 `vw`、`vh` 等视口尺寸 | 重新计算样式并建树 |
-| 脚本修改文档，修订号改变 | 按新文档建树，更新绘制与点击区域 |
+| 脚本修改局部属性 | 更新变更节点和祖先路径，复用样式和子树都未变化的分支。相邻选择器、计数器和固定定位会限制复用 |
 
 [回归测试](../tests/browsing.test.ts)将连续调整尺寸后的坐标与相同尺寸下新建页面的坐标对照。页面关闭或重建布局树时释放旧树。
 
 ### 失败边界
 
-脚本的 `fetch` 和 `XMLHttpRequest` 共用[请求队列](../packages/engine/src/page/tasks.ts)，使用同源匿名 GET、HEAD 或带请求体的 POST。POST 限 HTTPS 和本机回环地址，请求体上限 256 KiB。可自定义普通请求头，宿主会拒绝浏览器保留字段、凭据和代理转发字段。每一跳都检查同源，最多跟随 20 次跳转。`fetch` 也支持 `manual` 和 `error`。见[独立 HTTP 服务测试](../tests/page-fetch.test.ts)。
+脚本的 `fetch` 和 `XMLHttpRequest` 共用[请求队列](../packages/engine/src/page/tasks.ts)。同源允许匿名 GET、HEAD 和带请求体的 POST，最多跟随 20 次同源跳转。POST 限 HTTPS 和本机回环地址，请求体上限 256 KiB。`fetch` 也支持 `manual` 和 `error`。见[独立 HTTP 服务测试](../tests/page-fetch.test.ts)。
 
-每个页面最多发起 64 次脚本请求，同时最多 8 次，单次超时 9 秒。响应体先缓冲再交给 QuickJS。JSON 和 JavaScript 上限 2 MiB，其他类型 512 KiB，合计 8 MiB。页面关闭时取消进行中的请求。
+[跨源读取](../packages/engine/src/network/fetch.ts)只允许从 HTTPS 页面向符合条件的 HTTPS 域名发送无需预检的 GET 或 HEAD。请求不带凭据，禁止跳转，响应须通过 CORS 校验。该限制也适用于跨源样式、图片和字体。[桌面配置](../apps/desktop/src/profile.ts)允许匿名加载符合条件的跨源经典脚本。单独使用内核时，经典脚本需声明匿名 `crossorigin`。跨源脚本声明完整性校验或要求携带凭据时会被跳过。
+
+每页脚本请求初始额度为同源 64 次、跨源 128 次。共用 8 个并发名额，其中跨源最多 4 个。单次超时 9 秒。响应体先缓冲再交给 QuickJS。JSON 单次上限 4 MiB，JavaScript 2 MiB，其他类型 512 KiB。同源和跨源响应的初始额度分别为 8 MiB 和 4 MiB。
+
+用户按下鼠标、回车或空格时，[页面](../packages/engine/src/page/page.ts)为下一批同源请求补充 8 次和 4 MiB，余额最多恢复到初始额度。按键自动重复、脚本触发的事件和跨源请求都不补充额度。页面关闭时取消进行中的请求。[信号取消](../packages/engine/src/runtime/events.js)先执行内部清理，再派发 `abort`。脚本自行派发同名事件不会取消请求。
 
 普通 JS 异常结束当前回调，已完成的 DOM 修改仍可提交。执行超时会停用当前上下文，重载时重新创建。导航失败保留当前文档，后发的导航会取消尚未完成的请求。
 
-主文档上限 6 MiB，排版文本另限 2,097,152 个 UTF-16 码元。样式表、脚本和搜索描述共用 192 个资源名额，最多并发 12 个。样式表单文件上限 4 MiB、合计 6 MiB，脚本单文件上限 10 MiB、合计 16 MiB。初次加载取前 8 张有效同源图片，[动态图片](../packages/engine/src/page/images.ts)可再请求 12 个地址。图片宽高各不超过 2048 px，单个文件不超过 1 MiB。同源静态 SVG 的上限为 64 KiB。
+主文档上限 6 MiB，排版文本另限 2,097,152 个 UTF-16 码元。样式表、脚本和搜索描述共用 192 个资源名额，最多并发 12 个。样式表单文件上限 4 MiB、合计 6 MiB，脚本单文件上限 10 MiB、合计 16 MiB。
 
-初次排版前，[资源准备](../packages/engine/src/render/artwork.ts)按样式查找可见图片和文字使用的字体。额外尝试最多 4 个跨站位图和 3 个 WOFF2 字体。跨站样式表、位图和字体使用不带凭据的 HTTPS 请求，禁止重定向，校验响应的 `Access-Control-Allow-Origin`。脚本与搜索描述仍限同源。已注册的字体随页面关闭或加载取消而释放。
+首次预加载最多取 8 张同源图片和 4 张跨源图片。初始隐藏或超出预加载数量的图片，会在接近视口时进入懒加载队列。[图片调度](../packages/engine/src/page/images.ts)按实际视口和 `srcset` 选图，动态、懒加载和背景图片请求分别限制为 48、64 和 8 个。网络图片单张不超过 1 MiB，全页共 12 MiB。静态位图单边上限 4096 px，单张不超过 4194304 像素。GIF 和静态 SVG 单边上限 2048 px，SVG 文件另限 64 KiB。
+
+[字体加载](../packages/engine/src/render/artwork.ts)支持 WOFF2 和单字体的 TrueType、OpenType 文件。首帧最多预取 3 个文件，其余按需加载。每页最多 16 次请求，并发上限为 3。单个文件最大 1 MiB，合计 2 MiB。[下载层](../packages/engine/src/network/fetch.ts)检查 WOFF2 声明的解压大小或 OpenType 表目录，解码预算为单个 4 MiB，合计 8 MiB。关闭页面或取消加载时释放注册的字体。
+
+[IndexedDB](../packages/engine/src/runtime/database.ts) 用 `fake-indexeddb` 执行事务，通过白名单向 QuickJS 开放操作和事件。同一配置实例可在内存里为最多 64 个来源保留独立数据库。每个来源累计写入预算为 4194304 个序列化码元，包含操作开销。删除数据不返还预算，退出应用后数据丢失。
 
 ### 站内搜索
 

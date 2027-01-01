@@ -374,7 +374,7 @@ async function openWindow(initial?: string | TabState, privateMode = false) {
       if (tabs.length > 1 && e.dy) cycle(-Math.sign(e.dy))
       return
     }
-    browser.scrollBy(-e.dy * 28 / browser.scale)
+    browser.wheel(e.x, e.y - tabHeight, e.dx * 28, -e.dy * 28)
     move(e.x, e.y)
     invalidate()
   })

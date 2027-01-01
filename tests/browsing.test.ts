@@ -15,6 +15,29 @@ function local(html: string) {
   })
 }
 
+test('wheel input targets the inner scroller at page zoom, then chains to the viewport', async t => {
+  const engine = local('<style>body{margin:0}main{width:120px;height:70px;overflow:auto}' +
+    'section{height:160px}a{display:block;height:30px}footer{height:800px}</style>' +
+    '<main><section></section><a href="/more">more</a></main><footer></footer>' +
+    '<script>document.onwheel=e=>{if(e.deltaY===20 && e.clientY===50 && e instanceof WheelEvent)e.preventDefault()}</script>')
+  const tab = await Browser.start(750, 550, 'desktop', engine, startPage)
+  t.after(() => tab.close())
+  await tab.open('https://example.test')
+  tab.changeZoom(1)
+  tab.changeZoom(1)
+  const y = barHeight + 50 * tab.scale
+  const link = () => tab.page.frame.targets.find(item => item.node.tag === 'a')!
+  tab.wheel(10, y, 0, 25)
+  assert.equal(link().y, 160)
+  tab.wheel(10, y, 0, 150)
+  assert.equal(tab.scroll, 0)
+  assert.equal(link().y, 40)
+  assert.equal(tab.linkAt(10, y), 'https://example.test/more')
+  tab.wheel(10, y, 0, 50)
+  assert.equal(tab.scroll, 40)
+  assert.equal(tab.linkAt(10, y), undefined)
+})
+
 test('zoom and live resize share the CSS viewport, pointer coordinates and scroll limits', async t => {
   const engine = local(`<style>body {margin:0} button { position:absolute; left:80px; top:60px; width:130px; height:40px }
     @media(max-width:640px){button {left:220px}}</style>

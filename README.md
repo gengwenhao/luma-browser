@@ -54,11 +54,11 @@ macOS 上，`⌘W` 关闭当前标签页，`⇧⌘W` 关闭当前窗口，`⌘Q`
 
 ## 支持范围
 
-- **网络**　支持 HTTP 和 HTTPS 导航、重定向、后退、前进、刷新、相对链接和同源表单。桌面版启动时读取 HTTP(S) 代理环境变量及 macOS 手动代理配置。经典脚本和静态 SVG 限同源。支持 PNG、JPEG、WebP、视频封面和部分 WOFF2 字体。跨站样式表、位图和字体需要 HTTPS 和服务器明确允许的跨域响应。HTTPS 页面要求跳转到 HTTP 时会提示确认。
-- **渲染**　支持部分 CSS 选择器、继承、自定义属性、宽高媒体查询和 `clamp()`。使用 Taffy 计算块级、Flexbox 和 Grid 布局，按实际字体分行，支持基础定位、裁切、线性渐变和居中的 `object-fit`。
+- **网络**　支持 HTTP 和 HTTPS 导航、重定向、相对链接、后退、前进和刷新。桌面版读取 HTTP(S) 代理环境变量及 macOS 手动代理配置。HTTPS 页面要求跳转到 HTTP 时会提示确认。跨源脚本、样式表、图片和字体受 [HTTPS 与 CORS 限制](docs/architecture.md#失败边界)。
+- **渲染**　支持部分 CSS 级联、自定义属性、媒体查询、逻辑尺寸、Flexbox 和 Grid。文字按实际字体分行，支持行内基线对齐和常见中英文竖排。可加载部分 WOFF2、TrueType 和 OpenType 字体，显示 PNG、JPEG、WebP、GIF 静帧、图标和视频封面。滚动时按需加载图片，支持粘性定位、滚动吸附和二维变换。
 - **输入**　文本框与 `textarea` 共用单行编辑器。可提交同源 GET 和 URL 编码的 POST 表单。POST 限 HTTPS 和本机回环地址。密码框禁止复制、剪切和 GET 提交。脚本报错时，满足[匹配条件](docs/architecture.md#站内搜索)的单行搜索控件可使用站点声明的 OpenSearch 地址。暂不支持多行编辑。
-- **脚本**　QuickJS 执行内联和同源外部脚本，支持同源模块依赖、动态 `import()`、事件捕获与冒泡、Promise、定时器和单页应用历史导航。暂不支持视频播放。
-- **Web API**　支持 DOM 操作、表单控件、局部样式与几何测量、变化与可见性观察、消息通道和内存存储。`fetch` 与 `XMLHttpRequest` 可发送同源匿名 GET、HEAD 和受限 POST，默认跟随最多 20 次跳转。[框架测试](tests/frameworks.test.ts)覆盖 React 和 Vue 接管已有页面、更新列表和提交表单。[接口测试](tests/web-platform.test.ts)覆盖默认文档与 jsdom 上的常用行为。
+- **脚本**　QuickJS 执行内联和外部脚本，支持常见的模块依赖、动态 `import()`、事件捕获与冒泡、Promise、定时器和单页应用历史导航。`fetch` 与 `XMLHttpRequest` 默认跟随最多 20 次同源跳转，部分跨源 GET 和 HEAD 也可读取。
+- **Web API**　支持常用的 DOM、Shadow DOM、表单、CSSOM、尺寸与可见性观察、性能计时、脚本动画和 Canvas 2D 接口。IndexedDB 使用内存存储。[框架测试](tests/frameworks.test.ts)覆盖 React 和 Vue 接管已有页面、更新列表和提交表单。[接口测试](tests/web-platform.test.ts)验证默认文档与 jsdom 上的常用行为。视频播放、完整的 iframe 环境和 Web Worker 仍未实现。
 - **平台**　目标平台为 macOS arm64、macOS x64 和 Windows x64。各版本测试范围见[发行说明](https://github.com/gengwenhao/luma-browser/releases)。应用没有完整的进程隔离，适合受控的学习页面，请勿用于登录或处理敏感信息。
 
 ## 单独替换一个模块
@@ -73,7 +73,7 @@ node --test tests/modules.test.ts
 
 ## 从网址读到页面
 
-1. 在 [浏览器控制器](apps/desktop/src/browser.ts) 的 `open` 处设断点，输入网址。[网络加载器](packages/engine/src/network/fetch.ts) 的 `loadDocument` 返回 HTML、最终地址和同源资源的加载方法。
+1. 在 [浏览器控制器](apps/desktop/src/browser.ts) 的 `open` 处设断点，输入网址。[网络加载器](packages/engine/src/network/fetch.ts) 的 `loadDocument` 返回 HTML、最终地址和受访问策略约束的资源加载方法。
 2. [页面入口](packages/engine/src/page/page.ts) 构建文档。[资源收集](packages/engine/src/page/resources.ts) 按文档顺序组织样式和脚本，脚本可同步修改当前文档。
 3. [样式计算](packages/engine/src/render/style.ts) 处理选择器和优先级，[样式转换](packages/engine/src/render/taffy.ts) 将尺寸和布局属性传给 Taffy。[布局模块](packages/engine/src/render/layout.ts) 用 Skia 测量文字，按排版结果生成绘制指令。最后由 [Skia](packages/engine/src/render/skia.ts) 画出像素并交给 [SDL 窗口](apps/desktop/src/main.ts)。
 

@@ -266,7 +266,9 @@ export class Browser {
     this.#redirect = redirect
     if (!redirect && address !== startPage) this.onVisit?.(address, this.title)
     this.#connect()
-    this.#scrollToFragment(address)
+    // The new document may have scrolled during load or snapped at first layout.
+    if (new URL(address).hash) this.#scrollToFragment(address)
+    else this.scroll = next.scrollY ?? 0
     this.#hover = undefined
     this.#pressed = undefined
     this.editor = undefined
@@ -345,6 +347,12 @@ export class Browser {
   }
 
   #pageY(y: number) { return (y - barHeight) / this.scale + this.scroll }
+
+  wheel(x: number, y: number, dx: number, dy: number) {
+    if (y < barHeight || !this.page.wheel?.(x / this.scale, this.#pageY(y), dx / this.scale, dy / this.scale)) {
+      this.scrollBy(dy / this.scale)
+    }
+  }
 
   linkAt(x: number, y: number) {
     if (y < barHeight) return

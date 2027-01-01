@@ -5,6 +5,32 @@ import { createServer } from 'node:http'
 import { Browser } from '../apps/desktop/src/browser.ts'
 import { barHeight } from '../apps/desktop/src/toolbar.ts'
 
+test('a scriptless HTML document keeps its load position and inline handlers in the desktop viewport', async t => {
+  const server = createServer((_req, res) => res.writeHead(200, { 'Content-Type': 'text/html' }).end(`
+    <!doctype html><style>body{margin:0;height:1200px}div{position:absolute;top:280px;width:120px;height:64px}</style>
+    <body onload="document.title=event.target===document?'ready':'failed';scrollTo(0,260)">
+    <div id="card" onclick="document.title += ':' + id + ':' + event.type">Item</div>`))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const socket = server.address()
+  assert.ok(socket && typeof socket !== 'string')
+  const app = await Browser.start(640, 420)
+  t.after(async () => {
+    await app.close()
+    server.close()
+    server.closeAllConnections()
+  })
+  app.focusAddress()
+  app.edit('insert', 'http://127.0.0.1:' + socket.port + '/')
+  await app.enter()
+  assert.equal(app.scroll, 260)
+  assert.equal(app.page.doc.title, 'ready')
+  app.down(30, barHeight + 36)
+  await app.up(30, barHeight + 36)
+  assert.equal(app.page.doc.title, 'ready:card:click')
+  assert.deepEqual(app.page.errors, [])
+})
+
 test('load external CSS and JS, then paint the result of a real click in the desktop viewport',
   { timeout: 25000 }, async t => {
     const server = createServer((req, res) => {

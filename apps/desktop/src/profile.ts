@@ -169,6 +169,7 @@ export class Profile {
         sameSite: c.sameSite ?? 'lax', partitioned: false,
       }))
     }
-    return page
+    // Public CDN scripts use the engine's anonymous CORS transport, never the profile jar.
+    return { ...page, allowAnonymousScripts: true }
   }
 }
